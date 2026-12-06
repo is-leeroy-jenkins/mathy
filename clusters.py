@@ -255,10 +255,10 @@ class KMeans( Cluster ):
 	silouette: Optional[ float ]
 	v_measure: Optional[ float ]
 	
-	def __init__( self, clusters: int = 8, init: object = 'k-means++', n_init: object = 'auto',
-		tol: float = 0.0001, rando: int | None = 42, max_iter: int = 300, verbose: int = 0,
-		copy_x: bool = True, algorithm: str = 'lloyd', n_clusters: int | None = None,
-		random_state: int | None = None ) -> None:
+	def __init__( self, clusters: int=8, init: object='k-means++', n_init: object='auto',
+		tol: float =0.0001, rando: int | None=42, max_iter: int=300, verbose: int=0,
+		copy_x: bool=True, algorithm: str='lloyd', n_clusters: int | None=None,
+		random_state: int | None=None ) -> None:
 		"""Initialize clustering object.
 		
 		Purpose:
@@ -568,7 +568,7 @@ class KMeans( Cluster ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def analyze( self, X: np.ndarray, y: Optional[ np.ndarray ] = None ) -> Dict[ str, Any ] | None:
+	def analyze( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> Dict[ str, Any ] | None:
 		"""Analyze.
 		
 		Purpose:
@@ -1223,7 +1223,7 @@ class Agglomerative( Cluster ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def analyze( self, X: np.ndarray, y: Optional[ np.ndarray ] = None ) -> Dict[ str, Any ] | None:
+	def analyze( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> Dict[ str, Any ] | None:
 		"""Analyze.
 		
 		Purpose:
@@ -1901,7 +1901,7 @@ class MeanShift( Cluster ):
 		    X (np.ndarray): Feature matrix of training data with shape (n_samples, n_features).
 		                    
 		    y (Optional[np.ndarray]): Optional reference labels aligned to `X` for external
-		                              clustering metrics.
+		        clustering metrics.
 		
 		Returns:
 		    pd.DataFrame | None: Dataframe containing clustering metrics.
