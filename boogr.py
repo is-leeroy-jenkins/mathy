@@ -240,6 +240,13 @@ class Error( Exception ):
 			get_config_int( 'MAX_LOG_TRACE_CHARS', 4000 ) )
 		super( ).__init__( self.message )
 	
+	@property
+	def type( self ):
+		if self.base_type is not None:
+			return str( self.base_type )
+		else:
+			self.method
+			
 	def __setattr__( self, name: str, value: object ) -> None:
 		"""Sanitize public metadata fields when they are assigned after construction.
 

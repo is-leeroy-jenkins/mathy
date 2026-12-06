@@ -43,19 +43,21 @@
     scoring utilities behind a consistent selector interface.
 </summary>
 ******************************************************************************************"""
+from itertools import combinations
 from typing import Optional, Tuple, List, Dict, Callable
 import numpy as np
 import pandas as pd
-import sklearn.cross_decomposition as sd
-import sklearn.decomposition as sd
-from sklearn.decomposition import PCA as PrincipalComponentAnalysis
-from sklearn.cross_decomposition import CCA as CanonicalCorrelationAnalysis
 import sklearn.feature_selection as sf
-from sklearn.metrics import accuracy_score
 from sklearn.base import BaseEstimator, clone
-from sklearn.tree import DecisionTreeClassifier
-from itertools import combinations
+from sklearn.cross_decomposition import CCA as CanonicalCorrelationAnalysis
+from sklearn.decomposition import PCA as PrincipalComponentAnalysis
+from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
+from sklearn.manifold import LocallyLinearEmbedding, SpectralEmbedding, TSNE
+from sklearn.manifold import Isomap
+from sklearn.metrics import accuracy_score
 from sklearn.model_selection import train_test_split as split
+from sklearn.tree import DecisionTreeClassifier
+
 from boogr import Error, Logger
 
 def throw_if( name: str, value: object ) -> None:
@@ -166,7 +168,7 @@ class Selector( ):
 		                         or when the base interface is called directly."""
 		raise NotImplementedError
 	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Project features with Selector.
 		
 		Purpose:
@@ -374,7 +376,7 @@ class VarianceThreshold( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Project features with VarianceThreshold.
 		
 		Purpose:
@@ -399,7 +401,7 @@ class VarianceThreshold( Selector ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'VarianceThreshold'
-			exception.method = 'project( self, *args ) -> np.ndarray'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -514,568 +516,7 @@ class VarianceThreshold( Selector ):
 			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
-
-class CCA( Selector ):
-	"""CCA feature-selection class/object.
-	
-	Purpose:
-	    Projects paired feature and target matrices with canonical correlation analysis. The
-	    class/object fits sklearn cross-decomposition CCA, stores canonical components, supports
-	    supervised projections, and evaluates downstream classifier performance on the
-	    transformed representation.
-	
-	Attributes:
-	    model (Optional[object]): Underlying sklearn selector, decomposition, or
-	                              cross-decomposition estimator.
-	    prediction (Optional[np.ndarray]): Most recent classifier predictions generated
-	                                       during scoring.
-	    n_components (Optional[int]): Number of components retained or projected by the
-	                                  selector.
-	    scale (Optional[bool]): Flag controlling feature scaling inside canonical
-	                            correlation analysis.
-	    max_iter (Optional[int]): Maximum solver iterations used by the wrapped estimator.
-	    transformed_data (Optional[Tuple[np.ndarray, np.ndarray]]): Most recent feature
-	                                                                matrix produced by
-	                                                                projection or
-	                                                                transformation.
-	    accuracy (Optional[float]): Most recent accuracy score produced by selector
-	                                evaluation.
-	    training_score (Optional[float]): Estimator score calculated on the training split.
-	    testing_score (Optional[float]): Estimator score calculated on the testing split."""
-	model: Optional[ CanonicalCorrelationAnalysis ]
-	prediction: Optional[ np.ndarray ]
-	n_components: Optional[ int ]
-	scale: Optional[ bool ]
-	max_iter: Optional[ int ]
-	transformed_data: Optional[ Tuple[ np.ndarray, np.ndarray ] ]
-	accuracy: Optional[ float ]
-	training_score: Optional[ float ]
-	testing_score: Optional[ float ]
-	
-	def __init__( self, num: int=2, scale: bool=True, size: int=500 ) -> None:
-		"""Initialize CCA.
 		
-		Purpose:
-		    Initializes the canonical-correlation selector with component count, scaling
-		    behavior, maximum iteration count, wrapped sklearn estimator, transformed-data
-		    storage, and score fields.
-		
-		Args:
-		    num (int): Number of components or features retained by the selector.
-		    scale (bool): Flag controlling whether CCA scales input variables.
-		    size (int): Testing-set proportion used by train/test splitting.
-		
-		Returns:
-		    None: This method initializes the object and does not return a value."""
-		super( ).__init__( )
-		self.scale = scale
-		self.n_components = num
-		self.max_iter = size
-		self.model = CanonicalCorrelationAnalysis( n_components=self.n_components, scale=self.scale,
-			max_iter=self.max_iter )
-		self.prediction = None
-		self.transformed_data = None
-		self.accuracy = None
-		self.training_score = None
-		self.testing_score = None
-	
-	def __dir__( self ) -> List[ str ]:
-		"""List public members.
-		
-		Purpose:
-		    Returns the stable list of public members exposed by the CCA class/object for interactive
-		    inspection, notebook exploration, and IDE discovery.
-		
-		Returns:
-		    List[str]: Public member names exposed by the class/object."""
-		return [ 'model', 'n_components', 'scale', 'max_iter', 'prediction', 'transformed_data',
-			'split_data', 'train', 'project', 'score', 'transform', 'train_transform' ]
-	
-	def split_data( self, X: np.ndarray, y: np.ndarray, size: float=0.2,
-			random: int=42 ) -> Tuple[ np.ndarray, np.ndarray, np.ndarray, np.ndarray ]:
-		"""Split training and testing data.
-		
-		Purpose:
-		    Splits feature and target arrays into aligned training and testing partitions using
-		    the configured random seed and test-size proportion.
-		
-		Args:
-		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or
-		        scoring routine.
-		    y (np.ndarray): Target vector or target matrix aligned to the rows of `X`.
-		    size (float): Testing-set proportion used by train/test splitting.
-		    random (int): Random seed used by train/test splitting.
-		
-		Returns:
-		    Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]: Tuple containing training
-		        features, testing features, training targets, and testing targets.
-		
-		Raises:
-		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
-		           inside the wrapped selector operation."""
-		try:
-			throw_if( 'X', X )
-			throw_if( 'y', y )
-			X_train, X_test, y_train, y_test = split( X, y, test_size=size, random_state=random )
-			return (X_train, X_test, y_train, y_test)
-		except Exception as e:
-			exception = Error( e )
-			exception.module = 'mathy'
-			exception.cause = 'CCA'
-			exception.method = 'split_data( self, *args ) -> Tuple'
-			Logger( ).write( exception )
-			raise exception
-	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
-		"""Project features with CCA.
-		
-		Purpose:
-		    Projects feature data into the canonical correlation space learned by the fitted CCA
-		    estimator.
-		
-		Args:
-		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or
-		                    scoring routine.
-		    y (Optional[np.ndarray]): Target vector or target matrix aligned to the rows of `X`.
-		
-		Returns:
-		    np.ndarray: Projected or selected feature matrix produced by the fitted selector.
-		
-		Raises:
-		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
-		           inside the wrapped selector operation."""
-		try:
-			throw_if( 'X', X )
-			self.prediction = self.model.predict( X )
-			return self.prediction
-		except Exception as e:
-			exception = Error( e )
-			exception.module = 'mathy'
-			exception.cause = 'CCA'
-			exception.method = 'project( self, *args ) -> np.ndarray'
-			Logger( ).write( exception )
-			raise exception
-	
-	def score( self, X: np.ndarray, y: np.ndarray ) -> pd.DataFrame:
-		"""Score CCA.
-		
-		Purpose:
-		    Evaluates classifier performance on canonical-correlation transformed training and
-		    testing partitions.
-		
-		Args:
-		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or
-		                    scoring routine.
-		    y (np.ndarray): Target vector or target matrix aligned to the rows of `X`.
-		
-		Returns:
-		    pd.DataFrame: Dataframe or dictionary containing training, testing, and accuracy
-		                  metrics.
-		
-		Raises:
-		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
-		           inside the wrapped selector operation."""
-		try:
-			throw_if( 'X', X )
-			throw_if( 'y', y )
-			X_training, X_testing, y_training, y_testing = self.split_data( X, y )
-			self.training_score = self.model.score( X_training, y_training )
-			self.testing_score = self.model.score( X_testing, y_testing )
-			y_pred = self.project( X )
-			_target_count = int( y.shape[ 1 ] ) if len( y.shape ) > 1 else 1
-			_prediction_count = int( y_pred.shape[ 1 ] ) if len( y_pred.shape ) > 1 else 1
-			_metrics = \
-			{
-					'Components': [ self.n_components ],
-					'Training Score': [ float( self.training_score ) ],
-					'Testing Score': [ float( self.testing_score ) ],
-					'Predictor Count': [ int( X.shape[ 1 ] ) ],
-					'Target Count': [ _target_count ],
-					'Prediction Count': [ _prediction_count ],
-			}
-			df_metrics = pd.DataFrame( _metrics )
-			return df_metrics
-		except Exception as e:
-			exception = Error( e )
-			exception.module = 'mathy'
-			exception.cause = 'CCA'
-			exception.method = 'score( self, *args ) -> pd.DataFrame'
-			Logger( ).write( exception )
-			raise exception
-	
-	def fit( self, X: np.ndarray, y: np.ndarray ) -> object | None:
-		"""Fit CCA.
-		
-		Purpose:
-		    Fits canonical correlation analysis to paired feature and target arrays so shared
-		    covariance directions can be learned.
-		
-		Args:
-		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or
-		                    scoring routine.
-		    y (np.ndarray): Target vector or target matrix aligned to the rows of `X`.
-		
-		Returns:
-		    object | None: Fitted selector class/object or fitted estimator result.
-		
-		Raises:
-		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
-		           inside the wrapped selector operation."""
-		try:
-			throw_if( 'X', X )
-			throw_if( 'y', y )
-			self.model.fit( X, y )
-			return self
-		except Exception as e:
-			exception = Error( e )
-			exception.module = 'mathy'
-			exception.cause = 'CCA'
-			exception.method = 'fit( self, *args ) -> object | None'
-			Logger( ).write( exception )
-			raise exception
-	
-	def transform( self, X: np.ndarray,
-		y: Optional[ np.ndarray ]=None ) -> Tuple[ np.ndarray, np.ndarray ] | np.ndarray:
-		"""Transform features with CCA.
-		
-		Purpose:
-		    Transforms feature data, and target data when supplied, with the fitted canonical
-		    correlation estimator.
-		
-		Args:
-		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or
-		                    scoring routine.
-		    y (Optional[np.ndarray]): Target vector or target matrix aligned to the rows of `X`.
-		
-		Returns:
-		    Tuple[np.ndarray, np.ndarray] | np.ndarray: Transformed feature matrix produced by
-		                                                the fitted selector.
-		
-		Raises:
-		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
-		           inside the wrapped selector operation."""
-		try:
-			throw_if( 'X', X )
-			if y is None:
-				self.transformed_data = self.model.transform( X )
-			else:
-				self.transformed_data = self.model.transform( X, y )
-			return self.transformed_data
-		except Exception as e:
-			exception = Error( e )
-			exception.module = 'mathy'
-			exception.cause = 'CCA'
-			exception.method = 'transform( self, *args ) -> Tuple[np.ndarray, np.ndarray] | np.ndarray'
-			Logger( ).write( exception )
-			raise exception
-	
-	def fit_transform( self, X: np.ndarray,
-		y: np.ndarray ) -> Tuple[ np.ndarray, np.ndarray ] | np.ndarray:
-		"""Fit and transform with CCA.
-		
-		Purpose:
-		    Fits the CCA selector and returns the transformed feature matrix in one operation.
-		
-		Args:
-		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or
-		                    scoring routine.
-		    y (np.ndarray): Target vector or target matrix aligned to the rows of `X`.
-		
-		Returns:
-		    Tuple[np.ndarray, np.ndarray] | np.ndarray: Transformed feature matrix produced
-		                                                after fitting the selector.
-		
-		Raises:
-		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
-		           inside the wrapped selector operation."""
-		try:
-			throw_if( 'X', X )
-			throw_if( 'y', y )
-			self.transformed_data = self.model.fit_transform( X, y )
-			return self.transformed_data
-		except Exception as e:
-			exception = Error( e )
-			exception.module = 'mathy'
-			exception.cause = 'CCA'
-			exception.method = 'fit_transform( self, *args ) -> Tuple[np.ndarray, np.ndarray] | np.ndarray'
-			Logger( ).write( exception )
-			raise exception
-
-class PCA( Selector ):
-	"""PCA feature-selection class/object.
-	
-	Purpose:
-	    Projects numeric features into a lower-dimensional principal-component space with
-	    sklearn decomposition PCA. The class/object stores component configuration,
-	    explained-variance metadata, transformed features, and train/test evaluation metrics
-	    for reduced feature sets.
-	
-	Attributes:
-	    model (Optional[object]): Underlying sklearn selector, decomposition, or cross-decomposition
-	        estimator.
-	    prediction (Optional[np.ndarray]): Most recent classifier predictions generated during scoring.
-	    svd_solver (Optional[str]): SVD solver strategy used by PCA.
-	    n_components (Optional[int]): Number of components retained or projected by the selector.
-	    transformed_data (Optional[np.ndarray]): Most recent feature matrix produced by  projection
-	        or transformation.
-	    accuracy (Optional[float]): Most recent accuracy score produced by selector evaluation.
-	    training_score (Optional[float]): Estimator score calculated on the training split.
-	    testing_score (Optional[float]): Estimator score calculated on the testing split."""
-	model: Optional[ PrincipalComponentAnalysis ]
-	prediction: Optional[ np.ndarray ]
-	svd_solver: Optional[ str ]
-	n_components: Optional[ int ]
-	transformed_data: Optional[ np.ndarray ]
-	accuracy: Optional[ float ]
-	training_score: Optional[ float ]
-	testing_score: Optional[ float ]
-	
-	def __init__( self, num: int=2, solver: str='auto' ) -> None:
-		"""Initialize PCA.
-		
-		Purpose:
-		    Initializes the principal-component selector with component count, SVD solver
-		    configuration, wrapped sklearn estimator, transformed-data storage, and score
-		    fields.
-		
-		Args:
-		    num (int): Number of components or features retained by the selector.
-		    solver (str): SVD solver strategy passed to the PCA estimator.
-		
-		Returns:
-		    None: This method initializes the object and does not return a value."""
-		super( ).__init__( )
-		self.n_components = num
-		self.svd_solver = solver
-		self.model = PrincipalComponentAnalysis( n_components=self.n_components,
-			svd_solver=self.svd_solver )
-		self.prediction = None
-		self.transformed_data = None
-		self.accuracy = None
-		self.training_score = None
-		self.testing_score = None
-	
-	def __dir__( self ) -> List[ str ]:
-		"""List public members.
-		
-		Purpose:
-		    Returns the stable list of public members exposed by the PCA class/object for interactive
-		    inspection, notebook exploration, and IDE discovery.
-		
-		Returns:
-		    List[str]: Public member names exposed by the class/object."""
-		return [ 'model', 'prediction', 'svd_solver', 'n_components', 'transformed_data',
-			'split_data', 'train', 'project', 'score', 'transform', 'train_transform' ]
-	
-	@property
-	def explained_variance_ratio( self ) -> float:
-		"""Performs the `explained_variance_ratio` operation defined by `PCA`.
-		
-		Purpose:
-		    Performs the `explained_variance_ratio` operation defined by `PCA`.
-		
-		Returns:
-		    float: Value produced by the operation."""
-		if self.model is not None:
-			return self.model.explained_variance_ratio_
-	
-	def split_data( self, X: np.ndarray, y: np.ndarray, size: float=0.2,
-			random: int=42 ) -> Tuple[ np.ndarray, np.ndarray, np.ndarray, np.ndarray ]:
-		"""Split training and testing data.
-		
-		Purpose:
-		    Splits feature and target arrays into aligned training and testing partitions using
-		    the configured random seed and test-size proportion.
-		
-		Args:
-		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or scoring routine.
-		    y (np.ndarray): Target vector or target matrix aligned to the rows of `X`.
-		    size (float): Testing-set proportion used by train/test splitting.
-		    random (int): Random seed used by train/test splitting.
-		
-		Returns:
-		    Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]: Tuple containing training
-		        features, testing features, training targets, and testing targets.
-		
-		Raises:
-		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
-		           inside the wrapped selector operation."""
-		try:
-			throw_if( 'X', X )
-			throw_if( 'y', y )
-			X_train, X_test, y_train, y_test = split( X, y, test_size=size, random_state=random )
-			return (X_train, X_test, y_train, y_test)
-		except Exception as e:
-			exception = Error( e )
-			exception.module = 'mathy'
-			exception.cause = 'PCA'
-			exception.method = 'split_data( self, *args ) -> Tuple'
-			Logger( ).write( exception )
-			raise exception
-	
-	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> object | None:
-		"""Fit PCA.
-		
-		Purpose:
-		    Fits principal component analysis to the supplied feature matrix so principal axes
-		    and explained variance can be learned.
-		
-		Args:
-		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or
-		                    scoring routine.
-		    y (Optional[np.ndarray]): Target vector or target matrix aligned to the rows of `X`.
-		
-		Returns:
-		    object | None: Fitted selector class/object or fitted estimator result.
-		
-		Raises:
-		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
-		           inside the wrapped selector operation."""
-		try:
-			throw_if( 'X', X )
-			self.model.fit( X )
-			return self
-		except Exception as e:
-			exception = Error( e )
-			exception.module = 'mathy'
-			exception.cause = 'PCA'
-			exception.method = 'fit( self, *args ) -> object | None'
-			Logger( ).write( exception )
-			raise exception
-	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
-		"""Project features with PCA.
-		
-		Purpose:
-		    Projects feature data into the principal-component space learned by the fitted PCA
-		    estimator.
-		
-		Args:
-		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or
-		                    scoring routine.
-		    y (Optional[np.ndarray]): Target vector or target matrix aligned to the rows of `X`.
-		
-		Returns:
-		    np.ndarray: Projected or selected feature matrix produced by the fitted selector.
-		
-		Raises:
-		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
-		           inside the wrapped selector operation."""
-		try:
-			throw_if( 'X', X )
-			self.prediction = self.transform( X )
-			return self.prediction
-		except Exception as e:
-			exception = Error( e )
-			exception.module = 'mathy'
-			exception.cause = 'PCA'
-			exception.method = 'project( self, *args ) -> np.ndarray'
-			Logger( ).write( exception )
-			raise exception
-	
-	def score( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> pd.DataFrame:
-		"""Score PCA.
-		
-		Purpose:
-		    Evaluates classifier performance on PCA-transformed training and testing partitions.
-		
-		Args:
-		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or
-		                    scoring routine.
-		    y (Optional[np.ndarray]): Target vector or target matrix aligned to the rows of `X`.
-		
-		Returns:
-		    pd.DataFrame: Dataframe or dictionary containing training, testing, and accuracy
-		                  metrics.
-		
-		Raises:
-		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
-		           inside the wrapped selector operation."""
-		try:
-			throw_if( 'X', X )
-			if self.transformed_data is None:
-				self.transformed_data = self.transform( X )
-			_original_count = int( X.shape[ 1 ] )
-			_component_count = int( self.transformed_data.shape[ 1 ] )
-			_total_explained = float( np.sum( self.model.explained_variance_ratio_ ) ) \
-				if hasattr( self.model, 'explained_variance_ratio_' ) else np.nan
-			_metrics = { 'Original Features': [ _original_count ],
-				'Components': [ _component_count ],
-				'Explained Variance Total': [ _total_explained ], 'Largest Component Variance': [
-					float( np.max( self.model.explained_variance_ratio_ ) ) if hasattr( self.model,
-						'explained_variance_ratio_' ) else np.nan ],
-				'Smallest Component Variance': [
-					float( np.min( self.model.explained_variance_ratio_ ) ) if hasattr( self.model,
-						'explained_variance_ratio_' ) else np.nan ],
-				'Solver': [ self.svd_solver ], }
-			df_metrics = pd.DataFrame( _metrics )
-			return df_metrics
-		except Exception as e:
-			exception = Error( e )
-			exception.module = 'mathy'
-			exception.cause = 'PCA'
-			exception.method = 'score( self, *args ) -> pd.DataFrame'
-			Logger( ).write( exception )
-			raise exception
-	
-	def transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
-		"""Transform features with PCA.
-		
-		Purpose:
-		    Transforms the supplied feature matrix with the fitted PCA selector and stores the
-		    transformed output.
-		
-		Args:
-		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or
-		        scoring routine.
-		    y (Optional[np.ndarray]): Target vector or target matrix aligned to the rows of `X`.
-		
-		Returns:
-		    np.ndarray: Transformed feature matrix produced by the fitted selector.
-		
-		Raises:
-		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
-		           inside the wrapped selector operation."""
-		try:
-			throw_if( 'X', X )
-			self.transformed_data = self.model.transform( X )
-			return self.transformed_data
-		except Exception as e:
-			exception = Error( e )
-			exception.module = 'mathy'
-			exception.cause = 'PCA'
-			exception.method = 'transform( self, *args ) -> np.ndarray'
-			Logger( ).write( exception )
-			raise exception
-	
-	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
-		"""Fit and transform with PCA.
-		
-		Purpose:
-		    Fits the PCA selector and returns the transformed feature matrix in one operation.
-		
-		Args:
-		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or scoring routine.
-		    y (Optional[np.ndarray]): Target vector or target matrix aligned to the rows of `X`.
-		
-		Returns:
-		    np.ndarray: Transformed feature matrix produced after fitting the selector.
-		
-		Raises:
-		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
-		           inside the wrapped selector operation."""
-		try:
-			throw_if( 'X', X )
-			self.transformed_data = self.model.fit_transform( X )
-			return self.transformed_data
-		except Exception as e:
-			exception = Error( e )
-			exception.module = 'mathy'
-			exception.cause = 'PCA'
-			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
-			Logger( ).write( exception )
-			raise exception
-
 class SelectBest( Selector ):
 	"""SelectBest feature-selection class/object.
 	
@@ -1236,7 +677,7 @@ class SelectBest( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Project features with SelectBest.
 		
 		Purpose:
@@ -1261,7 +702,7 @@ class SelectBest( Selector ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'SelectBest'
-			exception.method = 'project( self, *args ) -> np.ndarray'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1531,7 +972,7 @@ class SelectPercent( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Project features with SelectPercent.
 		
 		Purpose:
@@ -1556,7 +997,7 @@ class SelectPercent( Selector ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'SelectPercent'
-			exception.method = 'project( self, *args ) -> np.ndarray'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1827,7 +1268,7 @@ class SBS( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Project features with SBS.
 		
 		Purpose:
@@ -1853,7 +1294,7 @@ class SBS( Selector ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'SBS'
-			exception.method = 'project( self, *args ) -> np.ndarray'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -2180,7 +1621,7 @@ class RFE( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Project features with RFE.
 		
 		Purpose:
@@ -2205,7 +1646,7 @@ class RFE( Selector ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'RFE'
-			exception.method = 'project( self, *args ) -> np.ndarray'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -2300,5 +1741,1280 @@ class RFE( Selector ):
 			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
+
+class CCA( Selector ):
+	"""CCA feature-selection class/object.
+
+	Purpose:
+	    Projects paired feature and target matrices with canonical correlation analysis. The
+	    class/object fits sklearn cross-decomposition CCA, stores canonical components, supports
+	    supervised projections, and evaluates downstream classifier performance on the
+	    transformed representation.
+
+	Attributes:
+	    model (Optional[object]): Underlying sklearn selector, decomposition, or
+	                              cross-decomposition estimator.
+	    prediction (Optional[np.ndarray]): Most recent classifier predictions generated
+	                                       during scoring.
+	    n_components (Optional[int]): Number of components retained or projected by the
+	                                  selector.
+	    scale (Optional[bool]): Flag controlling feature scaling inside canonical
+	                            correlation analysis.
+	    max_iter (Optional[int]): Maximum solver iterations used by the wrapped estimator.
+	    transformed_data (Optional[Tuple[np.ndarray, np.ndarray]]): Most recent feature
+	                                                                matrix produced by
+	                                                                projection or
+	                                                                transformation.
+	    accuracy (Optional[float]): Most recent accuracy score produced by selector
+	                                evaluation.
+	    training_score (Optional[float]): Estimator score calculated on the training split.
+	    testing_score (Optional[float]): Estimator score calculated on the testing split."""
+	model: Optional[ CanonicalCorrelationAnalysis ]
+	prediction: Optional[ np.ndarray ]
+	n_components: Optional[ int ]
+	scale: Optional[ bool ]
+	max_iter: Optional[ int ]
+	transformed_data: Optional[ Tuple[ np.ndarray, np.ndarray ] ]
+	accuracy: Optional[ float ]
+	training_score: Optional[ float ]
+	testing_score: Optional[ float ]
 	
-			
+	def __init__( self, num: int = 2, scale: bool = True, size: int = 500 ) -> None:
+		"""Initialize CCA.
+
+		Purpose:
+		    Initializes the canonical-correlation selector with component count, scaling
+		    behavior, maximum iteration count, wrapped sklearn estimator, transformed-data
+		    storage, and score fields.
+
+		Args:
+		    num (int): Number of components or features retained by the selector.
+		    scale (bool): Flag controlling whether CCA scales input variables.
+		    size (int): Testing-set proportion used by train/test splitting.
+
+		Returns:
+		    None: This method initializes the object and does not return a value."""
+		super( ).__init__( )
+		self.scale = scale
+		self.n_components = num
+		self.max_iter = size
+		self.model = CanonicalCorrelationAnalysis( n_components=self.n_components, scale=self.scale,
+			max_iter=self.max_iter )
+		self.prediction = None
+		self.transformed_data = None
+		self.accuracy = None
+		self.training_score = None
+		self.testing_score = None
+	
+	def __dir__( self ) -> List[ str ]:
+		"""List public members.
+
+		Purpose:
+		    Returns the stable list of public members exposed by the CCA class/object for interactive
+		    inspection, notebook exploration, and IDE discovery.
+
+		Returns:
+		    List[str]: Public member names exposed by the class/object."""
+		return [ 'model', 'n_components', 'scale', 'max_iter', 'prediction', 'transformed_data',
+			'split_data', 'train', 'project', 'score', 'transform', 'train_transform' ]
+	
+	def split_data( self, X: np.ndarray, y: np.ndarray, size: float = 0.2,
+		random: int=42 ) -> Tuple[ np.ndarray, np.ndarray, np.ndarray, np.ndarray ]:
+		"""Split training and testing data.
+
+		Purpose:
+		    Splits feature and target arrays into aligned training and testing partitions using
+		    the configured random seed and test-size proportion.
+
+		Args:
+		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or
+		        scoring routine.
+		    y (np.ndarray): Target vector or target matrix aligned to the rows of `X`.
+		    size (float): Testing-set proportion used by train/test splitting.
+		    random (int): Random seed used by train/test splitting.
+
+		Returns:
+		    Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]: Tuple containing training
+		        features, testing features, training targets, and testing targets.
+
+		Raises:
+		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
+		           inside the wrapped selector operation."""
+		try:
+			throw_if( 'X', X )
+			throw_if( 'y', y )
+			X_train, X_test, y_train, y_test = split( X, y, test_size=size, random_state=random )
+			return (X_train, X_test, y_train, y_test)
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'CCA'
+			exception.method = 'split_data( self, *args ) -> Tuple'
+			Logger( ).write( exception )
+			raise exception
+	
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ] = None ) -> np.ndarray:
+		"""Project features with CCA.
+
+		Purpose:
+		    Projects feature data into the canonical correlation space learned by the fitted CCA
+		    estimator.
+
+		Args:
+		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or
+		                    scoring routine.
+		    y (Optional[np.ndarray]): Target vector or target matrix aligned to the rows of `X`.
+
+		Returns:
+		    np.ndarray: Projected or selected feature matrix produced by the fitted selector.
+
+		Raises:
+		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
+		           inside the wrapped selector operation."""
+		try:
+			throw_if( 'X', X )
+			self.prediction = self.model.predict( X )
+			return self.prediction
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'CCA'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
+			Logger( ).write( exception )
+			raise exception
+	
+	def score( self, X: np.ndarray, y: np.ndarray ) -> pd.DataFrame:
+		"""Score CCA.
+
+		Purpose:
+		    Evaluates classifier performance on canonical-correlation transformed training and
+		    testing partitions.
+
+		Args:
+		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or
+		                    scoring routine.
+		    y (np.ndarray): Target vector or target matrix aligned to the rows of `X`.
+
+		Returns:
+		    pd.DataFrame: Dataframe or dictionary containing training, testing, and accuracy
+		                  metrics.
+
+		Raises:
+		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
+		           inside the wrapped selector operation."""
+		try:
+			throw_if( 'X', X )
+			throw_if( 'y', y )
+			X_training, X_testing, y_training, y_testing = self.split_data( X, y )
+			self.training_score = self.model.score( X_training, y_training )
+			self.testing_score = self.model.score( X_testing, y_testing )
+			y_pred = self.predict( X )
+			_target_count = int( y.shape[ 1 ] ) if len( y.shape ) > 1 else 1
+			_prediction_count = int( y_pred.shape[ 1 ] ) if len( y_pred.shape ) > 1 else 1
+			_metrics = { 'Components': [ self.n_components ],
+				'Training Score': [ float( self.training_score ) ],
+				'Testing Score': [ float( self.testing_score ) ],
+				'Predictor Count': [ int( X.shape[ 1 ] ) ], 'Target Count': [ _target_count ],
+				'Prediction Count': [ _prediction_count ], }
+			df_metrics = pd.DataFrame( _metrics )
+			return df_metrics
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'CCA'
+			exception.method = 'score( self, *args ) -> pd.DataFrame'
+			Logger( ).write( exception )
+			raise exception
+	
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> object | None:
+		"""Fit CCA.
+
+		Purpose:
+		    Fits canonical correlation analysis to paired feature and target arrays so shared
+		    covariance directions can be learned.
+
+		Args:
+		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or
+		                    scoring routine.
+		    y (np.ndarray): Target vector or target matrix aligned to the rows of `X`.
+
+		Returns:
+		    object | None: Fitted selector class/object or fitted estimator result.
+
+		Raises:
+		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
+		           inside the wrapped selector operation."""
+		try:
+			throw_if( 'X', X )
+			throw_if( 'y', y )
+			self.model.fit( X, y )
+			return self
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'CCA'
+			exception.method = 'fit( self, *args ) -> object | None'
+			Logger( ).write( exception )
+			raise exception
+	
+	def transform( self, X: np.ndarray, y: Optional[ np.ndarray ] = None ) -> Tuple | np.ndarray:
+		"""Transform features with CCA.
+
+		Purpose:
+		    Transforms feature data, and target data when supplied, with the fitted canonical
+		    correlation estimator.
+
+		Args:
+		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or
+		                    scoring routine.
+		    y (Optional[np.ndarray]): Target vector or target matrix aligned to the rows of `X`.
+
+		Returns:
+		    Tuple[np.ndarray, np.ndarray] | np.ndarray: Transformed feature matrix produced by
+		                                                the fitted selector.
+
+		Raises:
+		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
+		           inside the wrapped selector operation."""
+		try:
+			throw_if( 'X', X )
+			if y is None:
+				self.transformed_data = self.model.transform( X )
+			else:
+				self.transformed_data = self.model.transform( X, y )
+			return self.transformed_data
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'CCA'
+			exception.method = 'transform( self, *args ) -> Tuple | np.ndarray'
+			Logger( ).write( exception )
+			raise exception
+	
+	def fit_transform( self, X: np.ndarray, y: np.ndarray ) -> Tuple | np.ndarray:
+		"""Fit and transform with CCA.
+
+		Purpose:
+		    Fits the CCA selector and returns the transformed feature matrix in one operation.
+
+		Args:
+		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or
+		                    scoring routine.
+		    y (np.ndarray): Target vector or target matrix aligned to the rows of `X`.
+
+		Returns:
+		    Tuple[np.ndarray, np.ndarray] | np.ndarray: Transformed feature matrix produced
+		                                                after fitting the selector.
+
+		Raises:
+		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
+		           inside the wrapped selector operation."""
+		try:
+			throw_if( 'X', X )
+			throw_if( 'y', y )
+			self.transformed_data = self.model.fit_transform( X, y )
+			return self.transformed_data
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'CCA'
+			exception.method = 'fit_transform( self, *args ) -> Tuple | np.ndarray'
+			Logger( ).write( exception )
+			raise exception
+
+class PCA( Selector ):
+	"""PCA feature-selection class/object.
+
+	Purpose:
+	    Projects numeric features into a lower-dimensional principal-component space with
+	    sklearn decomposition PCA. The class/object stores component configuration,
+	    explained-variance metadata, transformed features, and train/test evaluation metrics
+	    for reduced feature sets.
+
+	Attributes:
+	    model (Optional[object]): Underlying sklearn selector, decomposition, or cross-decomposition
+	        estimator.
+	    prediction (Optional[np.ndarray]): Most recent classifier predictions generated during scoring.
+	    svd_solver (Optional[str]): SVD solver strategy used by PCA.
+	    n_components (Optional[int]): Number of components retained or projected by the selector.
+	    transformed_data (Optional[np.ndarray]): Most recent feature matrix produced by  projection
+	        or transformation.
+	    accuracy (Optional[float]): Most recent accuracy score produced by selector evaluation.
+	    training_score (Optional[float]): Estimator score calculated on the training split.
+	    testing_score (Optional[float]): Estimator score calculated on the testing split."""
+	model: Optional[ PrincipalComponentAnalysis ]
+	prediction: Optional[ np.ndarray ]
+	svd_solver: Optional[ str ]
+	n_components: Optional[ int ]
+	transformed_data: Optional[ np.ndarray ]
+	accuracy: Optional[ float ]
+	training_score: Optional[ float ]
+	testing_score: Optional[ float ]
+	
+	def __init__( self, num: int = 2, solver: str = 'auto' ) -> None:
+		"""Initialize PCA.
+
+		Purpose:
+		    Initializes the principal-component selector with component count, SVD solver
+		    configuration, wrapped sklearn estimator, transformed-data storage, and score
+		    fields.
+
+		Args:
+		    num (int): Number of components or features retained by the selector.
+		    solver (str): SVD solver strategy passed to the PCA estimator.
+
+		Returns:
+		    None: This method initializes the object and does not return a value."""
+		super( ).__init__( )
+		self.n_components = num
+		self.svd_solver = solver
+		self.model = PrincipalComponentAnalysis( n_components=self.n_components,
+			svd_solver=self.svd_solver )
+		self.prediction = None
+		self.transformed_data = None
+		self.accuracy = None
+		self.training_score = None
+		self.testing_score = None
+	
+	def __dir__( self ) -> List[ str ]:
+		"""List public members.
+
+		Purpose:
+		    Returns the stable list of public members exposed by the PCA class/object for interactive
+		    inspection, notebook exploration, and IDE discovery.
+
+		Returns:
+		    List[str]: Public member names exposed by the class/object."""
+		return [ 'model', 'prediction', 'svd_solver', 'n_components', 'transformed_data',
+			'split_data', 'train', 'project', 'score', 'transform', 'train_transform' ]
+	
+	@property
+	def explained_variance_ratio( self ) -> float:
+		"""Performs the `explained_variance_ratio` operation defined by `PCA`.
+
+		Purpose:
+		    Performs the `explained_variance_ratio` operation defined by `PCA`.
+
+		Returns:
+		    float: Value produced by the operation."""
+		if self.model is not None:
+			return self.model.explained_variance_ratio_
+	
+	def split_data( self, X: np.ndarray, y: np.ndarray, size: float = 0.2, random: int = 42 ) -> \
+	Tuple[ np.ndarray, np.ndarray, np.ndarray, np.ndarray ]:
+		"""Split training and testing data.
+
+		Purpose:
+		    Splits feature and target arrays into aligned training and testing partitions using
+		    the configured random seed and test-size proportion.
+
+		Args:
+		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or scoring routine.
+		    y (np.ndarray): Target vector or target matrix aligned to the rows of `X`.
+		    size (float): Testing-set proportion used by train/test splitting.
+		    random (int): Random seed used by train/test splitting.
+
+		Returns:
+		    Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]: Tuple containing training
+		        features, testing features, training targets, and testing targets.
+
+		Raises:
+		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
+		           inside the wrapped selector operation."""
+		try:
+			throw_if( 'X', X )
+			throw_if( 'y', y )
+			X_train, X_test, y_train, y_test = split( X, y, test_size=size, random_state=random )
+			return (X_train, X_test, y_train, y_test)
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'PCA'
+			exception.method = 'split_data( self, *args ) -> Tuple'
+			Logger( ).write( exception )
+			raise exception
+	
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ] = None ) -> object | None:
+		"""Fit PCA.
+
+		Purpose:
+		    Fits principal component analysis to the supplied feature matrix so principal axes
+		    and explained variance can be learned.
+
+		Args:
+		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or
+		                    scoring routine.
+		    y (Optional[np.ndarray]): Target vector or target matrix aligned to the rows of `X`.
+
+		Returns:
+		    object | None: Fitted selector class/object or fitted estimator result.
+
+		Raises:
+		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
+		           inside the wrapped selector operation."""
+		try:
+			throw_if( 'X', X )
+			self.model.fit( X )
+			return self
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'PCA'
+			exception.method = 'fit( self, *args ) -> object | None'
+			Logger( ).write( exception )
+			raise exception
+	
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ] = None ) -> np.ndarray:
+		"""Project features with PCA.
+
+		Purpose:
+		    Projects feature data into the principal-component space learned by the fitted PCA
+		    estimator.
+
+		Args:
+		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or
+		                    scoring routine.
+		    y (Optional[np.ndarray]): Target vector or target matrix aligned to the rows of `X`.
+
+		Returns:
+		    np.ndarray: Projected or selected feature matrix produced by the fitted selector.
+
+		Raises:
+		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
+		           inside the wrapped selector operation."""
+		try:
+			throw_if( 'X', X )
+			self.prediction = self.transform( X )
+			return self.prediction
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'PCA'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
+			Logger( ).write( exception )
+			raise exception
+	
+	def score( self, X: np.ndarray, y: Optional[ np.ndarray ] = None ) -> pd.DataFrame:
+		"""Score PCA.
+
+		Purpose:
+		    Evaluates classifier performance on PCA-transformed training and testing partitions.
+
+		Args:
+		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or
+		                    scoring routine.
+		    y (Optional[np.ndarray]): Target vector or target matrix aligned to the rows of `X`.
+
+		Returns:
+		    pd.DataFrame: Dataframe or dictionary containing training, testing, and accuracy
+		                  metrics.
+
+		Raises:
+		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
+		           inside the wrapped selector operation."""
+		try:
+			throw_if( 'X', X )
+			if self.transformed_data is None:
+				self.transformed_data = self.transform( X )
+			_original_count = int( X.shape[ 1 ] )
+			_component_count = int( self.transformed_data.shape[ 1 ] )
+			_total_explained = float( np.sum( self.model.explained_variance_ratio_ ) ) if hasattr(
+				self.model, 'explained_variance_ratio_' ) else np.nan
+			_metrics = { 'Original Features': [ _original_count ],
+				'Components': [ _component_count ],
+				'Explained Variance Total': [ _total_explained ], 'Largest Component Variance': [
+					float( np.max( self.model.explained_variance_ratio_ ) ) if hasattr( self.model,
+						'explained_variance_ratio_' ) else np.nan ],
+				'Smallest Component Variance': [
+					float( np.min( self.model.explained_variance_ratio_ ) ) if hasattr( self.model,
+						'explained_variance_ratio_' ) else np.nan ],
+				'Solver': [ self.svd_solver ], }
+			df_metrics = pd.DataFrame( _metrics )
+			return df_metrics
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'PCA'
+			exception.method = 'score( self, *args ) -> pd.DataFrame'
+			Logger( ).write( exception )
+			raise exception
+	
+	def transform( self, X: np.ndarray, y: Optional[ np.ndarray ] = None ) -> np.ndarray:
+		"""Transform features with PCA.
+
+		Purpose:
+		    Transforms the supplied feature matrix with the fitted PCA selector and stores the
+		    transformed output.
+
+		Args:
+		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or
+		        scoring routine.
+		    y (Optional[np.ndarray]): Target vector or target matrix aligned to the rows of `X`.
+
+		Returns:
+		    np.ndarray: Transformed feature matrix produced by the fitted selector.
+
+		Raises:
+		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
+		           inside the wrapped selector operation."""
+		try:
+			throw_if( 'X', X )
+			self.transformed_data = self.model.transform( X )
+			return self.transformed_data
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'PCA'
+			exception.method = 'transform( self, *args ) -> np.ndarray'
+			Logger( ).write( exception )
+			raise exception
+	
+	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ] = None ) -> np.ndarray:
+		"""Fit and transform with PCA.
+
+		Purpose:
+		    Fits the PCA selector and returns the transformed feature matrix in one operation.
+
+		Args:
+		    X (np.ndarray): Feature matrix supplied to the selector, projector, estimator, or scoring routine.
+		    y (Optional[np.ndarray]): Target vector or target matrix aligned to the rows of `X`.
+
+		Returns:
+		    np.ndarray: Transformed feature matrix produced after fitting the selector.
+
+		Raises:
+		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
+		           inside the wrapped selector operation."""
+		try:
+			throw_if( 'X', X )
+			self.transformed_data = self.model.fit_transform( X )
+			return self.transformed_data
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'PCA'
+			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
+			Logger( ).write( exception )
+			raise exception
+
+class LDA( Selector ):
+	"""Linear discriminant analysis feature reducer.
+
+	Purpose:
+	    Learns a supervised projection that separates target classes and reduces
+	    numeric features to discriminant components.
+
+	Attributes:
+	    n_components (Optional[int]): Maximum number of components to retain.
+	    model (LinearDiscriminantAnalysis): Wrapped scikit-learn estimator.
+	    X (Optional[np.ndarray]): Feature matrix from the latest estimator invocation.
+	    y (Optional[np.ndarray]): Class labels from the latest fitting invocation.
+	    transformed_data (Optional[np.ndarray]): Most recent projected feature matrix.
+	"""
+	n_components: Optional[ int ]
+	model: LinearDiscriminantAnalysis
+	X: Optional[ np.ndarray ]
+	y: Optional[ np.ndarray ]
+	
+	def __init__( self, num: Optional[ int ] = None ) -> None:
+		"""Initialize the LDA selector.
+
+		Purpose:
+		    Configures the SVD solver and initializes the selector's input state.
+
+		Args:
+		    num (Optional[int]): Positive component limit, up to the smaller of
+		        the feature count and the class count minus one. Defaults to
+		        None, which uses the estimator's component limit.
+
+		Returns:
+		    None: Initializes the selector.
+		"""
+		super( ).__init__( )
+		self.n_components = num
+		self.model = LinearDiscriminantAnalysis( solver='svd', n_components=self.n_components )
+		self.X = None
+		self.y = None
+	
+	@property
+	def explained_variance_ratio( self ) -> np.ndarray:
+		"""Return the explained variance ratios of the fitted components.
+
+		Purpose:
+		    Exposes the relative contribution of each retained discriminant component.
+
+		Returns:
+		    np.ndarray: Explained variance ratios in component order.
+
+		Raises:
+		    AttributeError: If the estimator has not been fitted.
+		"""
+		return self.model.explained_variance_ratio_
+	
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> 'LDA':
+		"""Fit the discriminant projection.
+
+		Purpose:
+		    Learns discriminant directions from numeric features and class labels.
+
+		Args:
+		    X (np.ndarray): Numeric feature matrix of shape (n_samples, n_features).
+		    y (np.ndarray): One-dimensional class labels aligned with X.
+
+		Returns:
+		    LDA: The fitted selector.
+
+		Raises:
+		    Error: If input validation or estimator fitting fails.
+		"""
+		try:
+			throw_if( 'X', X )
+			throw_if( 'y', y )
+			self.X = X
+			self.y = y
+			self.model.fit( self.X, self.y )
+			self.transformed_data = None
+			return self
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'LDA'
+			exception.method = 'fit( self, X: np.ndarray, y: np.ndarray ) -> LDA'
+			Logger( ).write( exception )
+			raise exception
+	
+	def transform( self, X: np.ndarray ) -> np.ndarray:
+		"""Project features using the fitted discriminant directions.
+
+		Purpose:
+		    Applies the learned projection to rows with the same feature order
+		    used during fitting.
+
+		Args:
+		    X (np.ndarray): Numeric feature matrix to project.
+
+		Returns:
+		    np.ndarray: Projected features with one row per input sample.
+
+		Raises:
+		    Error: If input validation or transformation fails.
+		"""
+		try:
+			throw_if( 'X', X )
+			self.X = X
+			self.transformed_data = self.model.transform( self.X )
+			return self.transformed_data
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'LDA'
+			exception.method = 'transform( self, X: np.ndarray ) -> np.ndarray'
+			Logger( ).write( exception )
+			raise exception
+	
+	def fit_transform( self, X: np.ndarray, y: np.ndarray ) -> np.ndarray:
+		"""Fit the discriminant projection and transform the training features.
+
+		Purpose:
+		    Learns discriminant directions and returns the training features
+		    expressed in those directions.
+
+		Args:
+		    X (np.ndarray): Numeric feature matrix of shape (n_samples, n_features).
+		    y (np.ndarray): One-dimensional class labels aligned with X.
+
+		Returns:
+		    np.ndarray: Projected training features with one row per input sample.
+
+		Raises:
+		    Error: If validation, fitting, or transformation fails.
+		"""
+		try:
+			throw_if( 'X', X )
+			throw_if( 'y', y )
+			self.X = X
+			self.y = y
+			self.transformed_data = self.model.fit_transform( self.X, self.y )
+			return self.transformed_data
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'LDA'
+			exception.method = 'fit_transform( self, X: np.ndarray, y: np.ndarray ) -> np.ndarray'
+			Logger( ).write( exception )
+			raise exception
+
+class LinearEmbedding( Selector ):
+	"""Locally Linear Embedding feature reducer.
+
+	Purpose:
+	    Learns a lower-dimensional representation of numeric features by preserving
+	    the local relationships among neighboring training samples.
+
+	Attributes:
+	    n_components (int): Number of embedding coordinates.
+	    n_neighbors (int): Number of neighbors used for each local reconstruction.
+	    eigen_solver (str): Eigensolver used to compute the training embedding.
+	    random_state (int): Seed used when the selected eigensolver requires randomness.
+	    model (LocallyLinearEmbedding): Wrapped scikit-learn estimator.
+	    X (Optional[np.ndarray]): Features supplied to the latest estimator operation.
+	    transformed_data (Optional[np.ndarray]): Most recent returned embedding.
+	"""
+	n_components: int
+	n_neighbors: int
+	eigen_solver: str
+	random_state: int
+	model: LocallyLinearEmbedding
+	X: Optional[ np.ndarray ]
+	
+	def __init__( self, num: int = 2, neighbors: int = 5, solver: str = 'auto',
+		rando: int = 42 ) -> None:
+		"""Initialize the Locally Linear Embedding selector.
+
+		Purpose:
+		    Configures the standard Locally Linear Embedding estimator.
+
+		Args:
+		    num (int): Positive embedding dimension, no greater than the input
+		        feature count. Defaults to 2.
+		    neighbors (int): Positive neighborhood size, smaller than the training
+		        sample count. Defaults to 5.
+		    solver (str): Eigensolver, one of 'auto', 'arpack', or 'dense'.
+		        Defaults to 'auto'.
+		    rando (int): Random seed in the range 0 through 2**32 - 1.
+		        Defaults to 42.
+
+		Returns:
+		    None: Initializes the selector.
+		"""
+		super( ).__init__( )
+		self.n_components = num
+		self.n_neighbors = neighbors
+		self.eigen_solver = solver
+		self.random_state = rando
+		self.model = LocallyLinearEmbedding( n_components=self.n_components,
+			n_neighbors=self.n_neighbors, eigen_solver=self.eigen_solver,
+			random_state=self.random_state )
+		self.X = None
+	
+	@property
+	def reconstruction_error( self ) -> float:
+		"""Return the fitted embedding's reconstruction error.
+
+		Purpose:
+		    Exposes the reconstruction error computed by the wrapped estimator
+		    when learning the training embedding.
+
+		Returns:
+		    float: Reconstruction error for the fitted training embedding.
+
+		Raises:
+		    AttributeError: If the estimator has not been fitted.
+		"""
+		return self.model.reconstruction_error_
+	
+	def fit( self, X: np.ndarray ) -> 'LinearEmbedding':
+		"""Fit the neighborhood model and learn the training embedding.
+
+		Purpose:
+		    Fits the estimator so subsequent calls can embed new observations
+		    using the learned training neighborhoods.
+
+		Args:
+		    X (np.ndarray): Numeric feature matrix of shape (n_samples, n_features).
+
+		Returns:
+		    LinearEmbedding: The fitted selector.
+
+		Raises:
+		    Error: If input validation or estimator fitting fails.
+		"""
+		try:
+			throw_if( 'X', X )
+			self.X = X
+			self.model.fit( self.X )
+			self.transformed_data = None
+			return self
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'LinearEmbedding'
+			exception.method = 'fit( self, X: np.ndarray ) -> LinearEmbedding'
+			Logger( ).write( exception )
+			raise exception
+	
+	def transform( self, X: np.ndarray ) -> np.ndarray:
+		"""Embed observations using the fitted training neighborhoods.
+
+		Purpose:
+		    Maps each input row into the learned embedding space using its
+		    neighbors in the fitted training data.
+
+		Args:
+		    X (np.ndarray): Numeric feature matrix with the same feature order
+		        and count used during fitting.
+
+		Returns:
+		    np.ndarray: Embedding with one row per input sample.
+
+		Raises:
+		    Error: If input validation or transformation fails.
+		"""
+		try:
+			throw_if( 'X', X )
+			self.X = X
+			self.transformed_data = self.model.transform( self.X )
+			return self.transformed_data
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'LinearEmbedding'
+			exception.method = 'transform( self, X: np.ndarray ) -> np.ndarray'
+			Logger( ).write( exception )
+			raise exception
+	
+	def fit_transform( self, X: np.ndarray ) -> np.ndarray:
+		"""Fit the estimator and return the learned training embedding.
+
+		Purpose:
+		    Learns the neighborhood relationships and returns the embedding
+		    computed for the training samples in a single call.
+
+		Args:
+		    X (np.ndarray): Numeric feature matrix of shape (n_samples, n_features).
+
+		Returns:
+		    np.ndarray: Training embedding of shape (n_samples, n_components).
+
+		Raises:
+		    Error: If input validation or estimator fitting fails.
+		"""
+		try:
+			throw_if( 'X', X )
+			self.X = X
+			self.transformed_data = self.model.fit_transform( self.X )
+			return self.transformed_data
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'LinearEmbedding'
+			exception.method = 'fit_transform( self, X: np.ndarray ) -> np.ndarray'
+			Logger( ).write( exception )
+			raise exception
+
+class IsomapEmbedding( Selector ):
+	"""Isomap feature reducer.
+
+	Purpose:
+	    Builds a nearest-neighbor graph and learns a lower-dimensional
+	    representation that preserves shortest-path distances on that graph.
+
+	Attributes:
+	    n_components (int): Number of embedding coordinates.
+	    n_neighbors (int): Number of neighbors used to build the graph.
+	    eigen_solver (str): Eigensolver used to compute the embedding.
+	    model (Isomap): Wrapped scikit-learn estimator.
+	    X (Optional[np.ndarray]): Features supplied to the latest estimator operation.
+	    transformed_data (Optional[np.ndarray]): Most recent returned embedding.
+	"""
+	n_components: int
+	n_neighbors: int
+	eigen_solver: str
+	model: Isomap
+	X: Optional[ np.ndarray ]
+	
+	def __init__( self, num: int = 2, neighbors: int = 5, solver: str = 'auto' ) -> None:
+		"""Initialize the Isomap selector.
+
+		Purpose:
+		    Configures the embedding dimension, neighborhood size, and eigensolver.
+
+		Args:
+		    num (int): Positive number of embedding coordinates. Defaults to 2.
+		    neighbors (int): Positive neighborhood size, smaller than the training
+		        sample count. Defaults to 5.
+		    solver (str): Eigensolver, one of 'auto', 'arpack', or 'dense'.
+		        Defaults to 'auto'.
+
+		Returns:
+		    None: Initializes the selector.
+		"""
+		super( ).__init__( )
+		self.n_components = num
+		self.n_neighbors = neighbors
+		self.eigen_solver = solver
+		self.model = Isomap( n_components=self.n_components, n_neighbors=self.n_neighbors,
+			eigen_solver=self.eigen_solver )
+		self.X = None
+	
+	@property
+	def reconstruction_error( self ) -> float:
+		"""Return the reconstruction error of the fitted training embedding.
+
+		Purpose:
+		    Measures how well the embedding preserves the training graph distances.
+
+		Returns:
+		    float: Reconstruction error computed by the fitted Isomap estimator.
+
+		Raises:
+		    AttributeError: If the estimator has not been fitted.
+		"""
+		return self.model.reconstruction_error( )
+	
+	def fit( self, X: np.ndarray ) -> 'IsomapEmbedding':
+		"""Fit the training graph and learn its embedding.
+
+		Purpose:
+		    Learns the training representation for subsequent transformations.
+
+		Args:
+		    X (np.ndarray): Numeric feature matrix of shape (n_samples, n_features).
+
+		Returns:
+		    IsomapEmbedding: The fitted selector.
+
+		Raises:
+		    Error: If input validation or estimator fitting fails.
+		"""
+		try:
+			throw_if( 'X', X )
+			self.X = X
+			self.model.fit( self.X )
+			self.transformed_data = None
+			return self
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'IsomapEmbedding'
+			exception.method = 'fit( self, X: np.ndarray ) -> IsomapEmbedding'
+			Logger( ).write( exception )
+			raise exception
+	
+	def transform( self, X: np.ndarray ) -> np.ndarray:
+		"""Embed observations using the fitted training graph.
+
+		Purpose:
+		    Maps input rows into the learned embedding using their distances
+		    to neighbors in the training data.
+
+		Args:
+		    X (np.ndarray): Numeric feature matrix with the same feature order
+		        and count used during fitting.
+
+		Returns:
+		    np.ndarray: Embedding with one row per input sample.
+
+		Raises:
+		    Error: If input validation or transformation fails.
+		"""
+		try:
+			throw_if( 'X', X )
+			self.X = X
+			self.transformed_data = self.model.transform( self.X )
+			return self.transformed_data
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'IsomapEmbedding'
+			exception.method = 'transform( self, X: np.ndarray ) -> np.ndarray'
+			Logger( ).write( exception )
+			raise exception
+	
+	def fit_transform( self, X: np.ndarray ) -> np.ndarray:
+		"""Fit Isomap and return the learned training embedding.
+
+		Purpose:
+		    Builds the training graph and returns the embedding computed for
+		    its samples in one operation.
+
+		Args:
+		    X (np.ndarray): Numeric feature matrix of shape (n_samples, n_features).
+
+		Returns:
+		    np.ndarray: Training embedding with one row per input sample.
+
+		Raises:
+		    Error: If input validation or estimator fitting fails.
+		"""
+		try:
+			throw_if( 'X', X )
+			self.X = X
+			self.transformed_data = self.model.fit_transform( self.X )
+			return self.transformed_data
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'IsomapEmbedding'
+			exception.method = 'fit_transform( self, X: np.ndarray ) -> np.ndarray'
+			Logger( ).write( exception )
+			raise exception
+
+class LaplacianEigenmap( Selector ):
+	"""Laplacian Eigenmaps feature reducer.
+
+	Purpose:
+	    Builds a nearest-neighbor affinity graph and uses the graph Laplacian
+	    to learn a lower-dimensional representation of the fitted samples.
+
+	Attributes:
+	    n_components (int): Number of embedding coordinates.
+	    n_neighbors (int): Number of neighbors used to build the affinity graph.
+	    eigen_solver (str): Eigensolver used to compute the embedding.
+	    random_state (int): Seed passed to the estimator.
+	    model (SpectralEmbedding): Wrapped scikit-learn estimator.
+	    X (Optional[np.ndarray]): Feature matrix supplied to the latest fit operation.
+	    transformed_data (Optional[np.ndarray]): Embedding from the latest successful fit.
+	"""
+
+	n_components: int
+	n_neighbors: int
+	eigen_solver: str
+	random_state: int
+	model: SpectralEmbedding
+	X: Optional[ np.ndarray ]
+
+	def __init__( self, num: int=2, neighbors: int=5, solver: str='arpack', rando: int=42 ) -> None:
+		"""Initialize the Laplacian Eigenmaps selector.
+
+		Purpose:
+		    Configures the nearest-neighbor graph and eigensolver used to
+		    embed the fitted samples.
+
+		Args:
+		    num (int): Positive number of embedding coordinates. Defaults to 2.
+		    neighbors (int): Positive number of neighbors used to build the graph.
+		        Defaults to 5.
+		    solver (str): Eigensolver, one of 'arpack', 'lobpcg', or 'amg'.
+		        Defaults to 'arpack'. The 'amg' solver requires PyAMG.
+		    rando (int): Random seed in the range 0 through 2**32 - 1.
+		        Defaults to 42.
+
+		Returns:
+		    None: Initializes the selector.
+		"""
+		super( ).__init__( )
+		self.n_components = num
+		self.n_neighbors = neighbors
+		self.eigen_solver = solver
+		self.random_state = rando
+		self.model = SpectralEmbedding( n_components=self.n_components,
+			affinity='nearest_neighbors', n_neighbors=self.n_neighbors,
+			eigen_solver=self.eigen_solver, random_state=self.random_state )
+		self.X = None
+
+	@property
+	def embedding( self ) -> np.ndarray:
+		"""Return the fitted sample coordinates.
+
+		Purpose:
+		    Exposes the embedding learned from the input feature matrix.
+
+		Returns:
+		    np.ndarray: Embedding with one row per fitted sample.
+
+		Raises:
+		    AttributeError: If the estimator has not been fitted.
+		"""
+		return self.model.embedding_
+
+	def fit( self, X: np.ndarray ) -> 'LaplacianEigenmaps':
+		"""Fit the affinity graph and learn its spectral embedding.
+
+		Purpose:
+		    Computes and stores the embedding for the supplied samples.
+
+		Args:
+		    X (np.ndarray): Numeric feature matrix of shape (n_samples, n_features).
+
+		Returns:
+		    LaplacianEigenmaps: The fitted selector.
+
+		Raises:
+		    Error: If input validation or estimator fitting fails.
+		"""
+		try:
+			throw_if( 'X', X )
+			self.X = X
+			self.model.fit( self.X )
+			self.transformed_data = self.model.embedding_
+			return self
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'LaplacianEigenmap'
+			exception.method = 'fit( self, X: np.ndarray ) -> LaplacianEigenmaps'
+			Logger( ).write( exception )
+			raise exception
+
+	def fit_transform( self, X: np.ndarray ) -> np.ndarray:
+		"""Fit the graph and return the learned sample coordinates.
+
+		Purpose:
+		    Builds the affinity graph and returns the fitted embedding in one
+		    operation.
+
+		Args:
+		    X (np.ndarray): Numeric feature matrix of shape (n_samples, n_features).
+
+		Returns:
+		    np.ndarray: Embedding with one row per fitted sample.
+
+		Raises:
+		    Error: If input validation or estimator fitting fails.
+		"""
+		try:
+			throw_if( 'X', X )
+			self.X = X
+			self.transformed_data = self.model.fit_transform( self.X )
+			return self.transformed_data
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'LaplacianEigenmap'
+			exception.method = 'fit_transform( self, X: np.ndarray ) -> np.ndarray'
+			Logger( ).write( exception )
+			raise exception
+
+class StochasticNeighborEmbedding( Selector ):
+	"""T-distributed stochastic neighbor embedding selector.
+
+	Purpose:
+	    Learns a low-dimensional representation of numeric samples by minimizing
+	    the divergence between neighborhood similarities in the input and embedding
+	    spaces.
+
+	Attributes:
+	    n_components (int): Number of embedding coordinates.
+	    perplexity (float): Neighborhood size parameter for the probability model.
+	    max_iter (int): Maximum number of optimization iterations.
+	    random_state (int): Seed passed to the estimator.
+	    model (TSNE): Wrapped scikit-learn estimator.
+	    X (Optional[np.ndarray]): Feature matrix supplied to the latest fit operation.
+	    transformed_data (Optional[np.ndarray]): Embedding from the latest successful fit.
+	"""
+
+	n_components: int
+	perplexity: float
+	max_iter: int
+	random_state: int
+	model: TSNE
+	X: Optional[ np.ndarray ]
+
+	def __init__( self, num: int=2, perplexity: float=30.0, iters: int=1000, rando: int=42 ) -> None:
+		"""Initialize the t-SNE selector.
+
+		Purpose:
+		    Configures the Barnes-Hut t-SNE estimator with PCA initialization.
+
+		Args:
+		    num (int): Number of embedding coordinates, from 1 through 3.
+		        PCA initialization also requires at least this many input
+		        features. Defaults to 2.
+		    perplexity (float): Positive perplexity, strictly smaller than the
+		        number of samples supplied during fitting. Defaults to 30.0.
+		    iters (int): Maximum optimization iterations, at least 250.
+		        Defaults to 1000.
+		    rando (int): Random seed in the range 0 through 2**32 - 1.
+		        Defaults to 42.
+
+		Returns:
+		    None: Initializes the selector.
+		"""
+		super( ).__init__( )
+		self.n_components = num
+		self.perplexity = perplexity
+		self.max_iter = iters
+		self.random_state = rando
+		self.model = TSNE( n_components=self.n_components, perplexity=self.perplexity,
+			max_iter=self.max_iter, random_state=self.random_state,
+			init='pca', method='barnes_hut' )
+		self.X = None
+
+	@property
+	def embedding( self ) -> np.ndarray:
+		"""Return the fitted sample coordinates.
+
+		Purpose:
+		    Exposes the embedding computed during the latest successful fit.
+
+		Returns:
+		    np.ndarray: Embedding with one row per fitted sample.
+
+		Raises:
+		    AttributeError: If the estimator has not been fitted.
+		"""
+		return self.model.embedding_
+
+	@property
+	def kl_divergence( self ) -> float:
+		"""Return the final Kullback-Leibler divergence.
+
+		Purpose:
+		    Exposes the objective value reported at the end of optimization.
+
+		Returns:
+		    float: Final divergence between input and embedding similarities.
+
+		Raises:
+		    AttributeError: If the estimator has not been fitted.
+		"""
+		return self.model.kl_divergence_
+
+	def fit( self, X: np.ndarray ) -> 'StochasticNeighborEmbedding':
+		"""Fit t-SNE and store the sample coordinates.
+
+		Purpose:
+		    Learns the embedding for the supplied samples and makes it available
+		    through the embedding property.
+
+		Args:
+		    X (np.ndarray): Numeric feature matrix of shape (n_samples, n_features).
+
+		Returns:
+		    StochasticNeighborEmbedding: The fitted selector.
+
+		Raises:
+		    Error: If input validation or estimator fitting fails.
+		"""
+		try:
+			throw_if( 'X', X )
+			self.X = X
+			self.model.fit( self.X )
+			self.transformed_data = self.model.embedding_
+			return self
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'StochasticNeighborEmbedding'
+			exception.method = 'fit( self, X: np.ndarray ) -> StochasticNeighborEmbedding'
+			Logger( ).write( exception )
+			raise exception
+
+	def fit_transform( self, X: np.ndarray ) -> np.ndarray:
+		"""Fit t-SNE and return the sample coordinates.
+
+		Purpose:
+		    Learns and returns the embedding for the supplied samples in one operation.
+
+		Args:
+		    X (np.ndarray): Numeric feature matrix of shape (n_samples, n_features).
+
+		Returns:
+		    np.ndarray: Embedding of shape (n_samples, n_components).
+
+		Raises:
+		    Error: If input validation or estimator fitting fails.
+		"""
+		try:
+			throw_if( 'X', X )
+			self.X = X
+			self.transformed_data = self.model.fit_transform( self.X )
+			return self.transformed_data
+		except Exception as e:
+			exception = Error( e )
+			exception.module = 'mathy'
+			exception.cause = 'StochasticNeighborEmbedding'
+			exception.method = 'fit_transform( self, X: np.ndarray ) -> np.ndarray'
+			Logger( ).write( exception )
+			raise exception

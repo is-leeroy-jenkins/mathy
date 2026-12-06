@@ -5561,7 +5561,7 @@ elif mode == 'Classification Models':
 		# ======================================================================================
 		# Data Selection
 		# ======================================================================================
-		st.markdown( '##### Feature Selection' )
+		st.markdown( '##### Data Selection' )
 		st.caption( f'Samples: {len( df_original ):,} | Features: {len( df_original.columns ):,}' )
 		col_c1, col_c2 = st.columns( [ 0.5, 0.5 ], border=True )
 		with col_c1:
@@ -7028,7 +7028,7 @@ elif mode == 'Classification Models':
 							st.success( 'Processed data cleared.' )
 							st.rerun( )
 			
-			with st.expander( label='Dimensionality Reduction', icon='🎚️',
+			with st.expander( label='Feature Selection', icon='🎚️',
 					key='classification_selectors' ):
 				
 				with st.expander( 'Variance Threshold', expanded=False ):
@@ -10460,7 +10460,7 @@ elif mode == 'Regression Models':
 		# ======================================================================================
 		# Data Selection
 		# ======================================================================================
-		st.markdown( '##### Feature Selection' )
+		st.markdown( '##### Data Selection' )
 		st.caption( f'Samples: {len( df_original ):,} | '
 		            f'Features: {len( df_original.columns ):,}' )
 		
@@ -16028,7 +16028,7 @@ elif mode == 'Clustering Models':
 		# ======================================================================================
 		# Data Selection
 		# ======================================================================================
-		st.markdown( '##### Feature Selection' )
+		st.markdown( '##### Data Selection' )
 		st.caption( f'Inputs: {len( df_original ):,} | Features: {len( df_original.columns ):,}' )
 		col_c1, col_c2 = st.columns( [ 0.5, 0.5 ], border=True )
 		with col_c1:
