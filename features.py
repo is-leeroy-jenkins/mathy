@@ -1474,7 +1474,8 @@ class RFE( Selector ):
 	training_score: Optional[ float ]
 	testing_score: Optional[ float ]
 	
-	def __init__( self, k_features: int=None, verbose: int=0, estimator: Optional[ BaseEstimator ]=None ) -> None:
+	def __init__( self, k_features: int=None, verbose: int=0,
+		estimator: Optional[ BaseEstimator ]=None ) -> None:
 		"""Initialize RFE.
 		
 		Purpose:
@@ -1590,7 +1591,7 @@ class RFE( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def fit( self, X: np.ndarray, y: np.ndarray ) -> object | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> RFE:
 		"""Trains RFE.
 		
 		Purpose:
@@ -1617,7 +1618,7 @@ class RFE( Selector ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'RFE'
-			exception.method = 'fit( self, *args ) -> object | None'
+			exception.method = 'fit( self, *args ) -> RFE'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1853,7 +1854,7 @@ class CCA( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ] = None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Project features with CCA.
 
 		Purpose:
@@ -1926,7 +1927,7 @@ class CCA( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def fit( self, X: np.ndarray, y: np.ndarray ) -> object | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> CCA:
 		"""Fit CCA.
 
 		Purpose:
@@ -1939,7 +1940,7 @@ class CCA( Selector ):
 		    y (np.ndarray): Target vector or target matrix aligned to the rows of `X`.
 
 		Returns:
-		    object | None: Fitted selector class/object or fitted estimator result.
+		    CCA: Fitted selector class/object or fitted estimator result.
 
 		Raises:
 		    Error: Raised when validation, fitting, transformation, projection, or scoring fails
@@ -1957,7 +1958,7 @@ class CCA( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def transform( self, X: np.ndarray, y: Optional[ np.ndarray ] = None ) -> Tuple | np.ndarray:
+	def transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> Tuple | np.ndarray:
 		"""Transform features with CCA.
 
 		Purpose:
@@ -2051,7 +2052,7 @@ class PCA( Selector ):
 	training_score: Optional[ float ]
 	testing_score: Optional[ float ]
 	
-	def __init__( self, num: int = 2, solver: str = 'auto' ) -> None:
+	def __init__( self, num: int=2, solver: str='auto' ) -> None:
 		"""Initialize PCA.
 
 		Purpose:
@@ -2100,8 +2101,8 @@ class PCA( Selector ):
 		if self.model is not None:
 			return self.model.explained_variance_ratio_
 	
-	def split_data( self, X: np.ndarray, y: np.ndarray, size: float = 0.2, random: int = 42 ) -> \
-	Tuple[ np.ndarray, np.ndarray, np.ndarray, np.ndarray ]:
+	def split_data( self, X: np.ndarray, y: np.ndarray, size: float = 0.2,
+		random: int=42 ) -> Tuple[ np.ndarray, np.ndarray, np.ndarray, np.ndarray ]:
 		"""Split training and testing data.
 
 		Purpose:
@@ -2134,7 +2135,7 @@ class PCA( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ] = None ) -> object | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> PCA:
 		"""Fit PCA.
 
 		Purpose:
@@ -2160,11 +2161,11 @@ class PCA( Selector ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'PCA'
-			exception.method = 'fit( self, *args ) -> object | None'
+			exception.method = 'fit( self, *args ) -> PCA'
 			Logger( ).write( exception )
 			raise exception
 	
-	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ] = None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Project features with PCA.
 
 		Purpose:
@@ -2194,7 +2195,7 @@ class PCA( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def score( self, X: np.ndarray, y: Optional[ np.ndarray ] = None ) -> pd.DataFrame:
+	def score( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> pd.DataFrame:
 		"""Score PCA.
 
 		Purpose:
@@ -2239,7 +2240,7 @@ class PCA( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def transform( self, X: np.ndarray, y: Optional[ np.ndarray ] = None ) -> np.ndarray:
+	def transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Transform features with PCA.
 
 		Purpose:
@@ -2269,7 +2270,7 @@ class PCA( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ] = None ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform with PCA.
 
 		Purpose:
@@ -2351,7 +2352,7 @@ class LDA( Selector ):
 		"""
 		return self.model.explained_variance_ratio_
 	
-	def fit( self, X: np.ndarray, y: np.ndarray ) -> 'LDA':
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> LDA:
 		"""Fit the discriminant projection.
 
 		Purpose:
@@ -2901,7 +2902,8 @@ class StochasticNeighborEmbedding( Selector ):
 	model: TSNE
 	X: Optional[ np.ndarray ]
 
-	def __init__( self, num: int=2, perplexity: float=30.0, iters: int=1000, rando: int=42 ) -> None:
+	def __init__( self, num: int=2, perplexity: float=30.0,
+		iters: int=1000, rando: int=42 ) -> None:
 		"""Initialize the t-SNE selector.
 
 		Purpose:
