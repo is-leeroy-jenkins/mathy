@@ -195,12 +195,12 @@ LLM_PATH = ''
 DEFAULT_CTX = 4096
 CORES = multiprocessing.cpu_count( )
 MODES = [ 'Data Profile', 'Descriptive Statistics',  'Inferential Statistics', 'Anomaly Detection',
-	'Feature Engineering', 'Classification Models', 'Regression Models', 'Clustering Models',
+	'Classification Models', 'Regression Models', 'Clustering Models',
 	'Time-Series Models', 'Data Upload', 'CRUD Ops', 'Data Filter',
 	'Data Aggregation', 'SQL Console' ]
 
 ML_MODE = [ 'Data Profile', 'Descriptive Statistics',  'Inferential Statistics', 'Anomaly Detection',
-	'Feature Engineering', 'Classification Models', 'Regression Models', 'Clustering Models',  'Time-Series Models' ]
+	'Classification Models', 'Regression Models', 'Clustering Models',  'Time-Series Models' ]
 
 DB_MODE = [ 'Data Upload', 'CRUD Ops', 'Data Filter',
 	'Data Aggregation', 'SQL Console' ]
@@ -211,7 +211,6 @@ MODE = { 'Data Profile': '🏗️ Data Profiling',
        'Descriptive Statistics': '🕵️ Descriptive Statistics',
        'Inferential Statistics': '🧠 Inferential Statistics',
        'Anomaly Detection': '🛸 Anomaly Detection',
-       'Feature Engineering': '🛠️ Feature Engineering',
        'Classification Models': '📊 Classification Analysis',
        'Regression Models': '📉 Regression Analysis',
        'Clustering Models': '🕸️ Clustering Models',
