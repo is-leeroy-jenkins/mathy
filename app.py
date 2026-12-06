@@ -93,27 +93,25 @@ from sklearn.model_selection import train_test_split as split
 from scalers import (StandardScaler, MinMaxScaler, RobustScaler, NormalScaler, MaxAbsScaler)
 from imputers import (MeanImputer, NearestImputer, IterativeImputer, SimpleImputer)
 from encoders import (OneHotEncoder, OrdinalEncoder, LabelEncoder, TargetEncoder,
-                      PolynomialFeatures)
+	PolynomialFeatures)
 
 from transformers import (Binarizer, LabelBinarizer, MultiLabelBinarizer, TfidfTransformer,
-                          ColumnTransformer, TfidfVectorizer, CountVectorizer, HashVectorizer,
-                          DictVectorizer, FeatureHasher)
+	ColumnTransformer, TfidfVectorizer, CountVectorizer, HashVectorizer, DictVectorizer,
+	FeatureHasher)
 
 from clusters import (KMeans, DBSCAN, Agglomerative, Spectral, OPTICS, MeanShift,
-                      AffinityPropagation, Birch)
+	AffinityPropagation, Birch)
 
 from features import (VarianceThreshold, CCA, PCA, SelectBest, SelectPercent, SBS, RFE)
 import classifications as classification_model
 import regressions as regression_model
-
 from classifications import (Perceptron, LogisticRegression, DecisionTree, SupportVector,
-                             RandomForest, NearestNeighbor, BaggingModel, AdaptiveBoost,
-                             GradientBoost)
+	RandomForest, NearestNeighbor, BaggingModel, AdaptiveBoost, GradientBoost)
 
 from encoders import (OneHotEncoder, OrdinalEncoder, TargetEncoder)
 from imputers import (MeanImputer, SimpleImputer, NearestImputer, IterativeImputer)
 from forecasting import (LaggingSeries, LagQuantileSeries, LagBoostingSeries, ARIMA, SARIMA,
-                         TimeSeriesSpliter)
+	TimeSeriesSpliter)
 
 # ============================================
 # Session State
@@ -1157,7 +1155,7 @@ def apply_text_vectorizer( df_frame: pd.DataFrame, column_names: list[ str ], ve
 	"""
 	text = df_frame[ column_names ].fillna( '' ).astype( str ).agg( ' '.join, axis=1 ).tolist( )
 	
-	result = vectorizer.train_transform( text )
+	result = vectorizer.fit_transform( text )
 	df_result = normalize_result_frame( result=result, index=df_frame.index, prefix=prefix,
 		columns=None )
 	
@@ -1184,7 +1182,7 @@ def apply_dict_transform( df_frame: pd.DataFrame, column_names: list[ str ], tra
 	    pd.DataFrame: Updated dataframe containing dictionary-derived transformed features.
 	"""
 	records = df_frame[ column_names ].fillna( '' ).to_dict( orient='records' )
-	result = transformer.train_transform( records )
+	result = transformer.fit_transform( records )
 	df_result = normalize_result_frame( result=result, index=df_frame.index, prefix=prefix,
 		columns=None )
 	
@@ -4813,7 +4811,7 @@ elif mode == 'Descriptive Statistics':
 		if len( pca_vars ) >= 2:
 			X = analysis_fillna_mean( df_numeric[ pca_vars ] )
 			Xs = SKStandardScaler( ).fit_transform( X )
-			pca = PCA( num=n_comp ).train( Xs )
+			pca = PCA( num=n_comp ).fit( Xs )
 			df_explained = pd.DataFrame( { 'Component': [ f'PC{i + 1}' for i in range( n_comp ) ],
 				'Explained Variance (%)': pca.explained_variance_ratio * 100 } )
 			
@@ -5368,7 +5366,7 @@ elif mode == 'Anomaly Detection':
 				from mathy.outliers import OutlierFactor
 				
 				lof = OutlierFactor( n_neighbors=lof_k, contamination='auto', novelty=False )
-				lof.train( df_muliti.values )
+				lof.fit( df_muliti.values )
 				preds = lof.prediction
 				df_anamolies.loc[ df_muliti.index, 'lof' ] = preds == -1
 		
@@ -5946,7 +5944,7 @@ elif mode == 'Classification Models':
 							if require_classification_columns( columns, 'Standard Scaler' ):
 								scaler = StandardScaler( )
 								df_output = df_input.copy( )
-								result = scaler.train_transform(
+								result = scaler.fit_transform(
 									get_numeric_classification_subset( df_input,
 										columns ).to_numpy( ) )
 								df_output[ columns ] = result
@@ -5983,7 +5981,7 @@ elif mode == 'Classification Models':
 							if require_classification_columns( scale_cols, 'Min-Max Scaler' ):
 								scaler = MinMaxScaler( )
 								df_output = df_input.copy( )
-								result = scaler.train_transform(
+								result = scaler.fit_transform(
 									get_numeric_classification_subset( df_input,
 										scale_cols ).to_numpy( ) )
 								df_output[ scale_cols ] = result
@@ -6019,7 +6017,7 @@ elif mode == 'Classification Models':
 							if require_classification_columns( scale_cols, 'Robust Scaler' ):
 								scaler = RobustScaler( )
 								df_output = df_input.copy( )
-								result = scaler.train_transform(
+								result = scaler.fit_transform(
 									get_numeric_classification_subset( df_input,
 										scale_cols ).to_numpy( ) )
 								df_output[ scale_cols ] = result
@@ -6059,7 +6057,7 @@ elif mode == 'Classification Models':
 							if require_classification_columns( scale_cols, 'Normal Scaler' ):
 								scaler = NormalScaler( norm=norm )
 								df_output = df_input.copy( )
-								result = scaler.train_transform(
+								result = scaler.fit_transform(
 									get_numeric_classification_subset( df_input,
 										scale_cols ).to_numpy( ) )
 								df_output[ scale_cols ] = result
@@ -6096,7 +6094,7 @@ elif mode == 'Classification Models':
 							if require_classification_columns( scale_cols, 'Max-Absolute Scaler' ):
 								scaler = MaxAbsScaler( )
 								df_output = df_input.copy( )
-								result = scaler.train_transform(
+								result = scaler.fit_transform(
 									get_numeric_classification_subset( df_input,
 										scale_cols ).to_numpy( ) )
 								df_output[ scale_cols ] = result
@@ -6137,7 +6135,7 @@ elif mode == 'Classification Models':
 							if require_classification_columns( impute_cols, 'Mean Imputer' ):
 								imputer = MeanImputer( strategy='mean',
 									add_indicator=add_indicator )
-								result = imputer.train_transform(
+								result = imputer.fit_transform(
 									get_numeric_classification_subset( df_input,
 										impute_cols ).to_numpy( ) )
 								
@@ -6179,7 +6177,7 @@ elif mode == 'Classification Models':
 							if require_classification_columns( impute_cols,
 									'Nearest Neighbor Imputer' ):
 								imputer = NearestImputer( neighbors=int( neighbors ) )
-								result = imputer.train_transform(
+								result = imputer.fit_transform(
 									get_numeric_classification_subset( df_input,
 										impute_cols ).to_numpy( ) )
 								
@@ -6224,7 +6222,7 @@ elif mode == 'Classification Models':
 							if require_classification_columns( impute_cols, 'Iterative Imputer' ):
 								imputer = IterativeImputer( max_iter=int( max_iter ),
 									random_state=int( random_state ) )
-								result = imputer.train_transform(
+								result = imputer.fit_transform(
 									get_numeric_classification_subset( df_input,
 										impute_cols ).to_numpy( ) )
 								
@@ -6286,7 +6284,7 @@ elif mode == 'Classification Models':
 									add_indicator=add_indicator,
 									keep_empty_features=keep_empty_features )
 								
-								result = imputer.train_transform( df_values.to_numpy( ) )
+								result = imputer.fit_transform( df_values.to_numpy( ) )
 								df_output = replace_columns( df_input, impute_cols, result,
 									'simple_imputer' )
 								commit_classification_processed_frame( df_input, df_output,
@@ -6328,7 +6326,7 @@ elif mode == 'Classification Models':
 							encode_cols = get_valid_classification_columns( encode_cols, df_input )
 							if require_classification_columns( encode_cols, 'One-Hot Encoder' ):
 								encoder = OneHotEncoder( sparse=bool( sparse ), unknown=unknown )
-								result = encoder.train_transform(
+								result = encoder.fit_transform(
 									df_input[ encode_cols ].fillna( '' ).astype( str ).to_numpy(
 									
 									) )
@@ -6364,7 +6362,7 @@ elif mode == 'Classification Models':
 							if require_classification_columns( encode_cols, 'Ordinal Encoder' ):
 								encoder = OrdinalEncoder( )
 								df_output = df_input.copy( )
-								result = encoder.train_transform(
+								result = encoder.fit_transform(
 									df_output[ encode_cols ].fillna( '' ).astype(
 										str ).to_numpy( ) )
 								df_output[ encode_cols ] = result
@@ -6398,7 +6396,7 @@ elif mode == 'Classification Models':
 							if target_col and target_col in df_input.columns:
 								encoder = LabelEncoder( )
 								df_output = df_input.copy( )
-								result = encoder.train_transform(
+								result = encoder.fit_transform(
 									df_output[ target_col ].fillna( '' ).astype( str ).to_numpy(
 									
 									) )
@@ -6446,7 +6444,7 @@ elif mode == 'Classification Models':
 									X_enc = df_input[ encode_cols ].fillna( '' ).astype(
 										str ).to_numpy( )
 									y_enc = df_input[ target_col ].to_numpy( )
-									result = encoder.train_transform( X_enc, y_enc )
+									result = encoder.fit_transform( X_enc, y_enc )
 									df_output = replace_columns( df_input, encode_cols, result,
 										'target_encoder' )
 									commit_classification_processed_frame( df_input, df_output,
@@ -6489,7 +6487,7 @@ elif mode == 'Classification Models':
 							if require_classification_columns( poly_cols, 'Polynomial Features' ):
 								encoder = PolynomialFeatures( degree=int( degree ),
 									interaction=bool( interaction ) )
-								result = encoder.train_transform(
+								result = encoder.fit_transform(
 									get_numeric_classification_subset( df_input,
 										poly_cols ).to_numpy( ) )
 								df_output = replace_columns( df_input, poly_cols, result,
@@ -6535,7 +6533,7 @@ elif mode == 'Classification Models':
 								transformer = Binarizer( threshold=float( threshold ),
 									copy=bool( copy ) )
 								df_output = df_input.copy( )
-								result = transformer.train_transform(
+								result = transformer.fit_transform(
 									get_numeric_classification_subset( df_input,
 										transform_cols ).to_numpy( ) )
 								df_output[ transform_cols ] = result
@@ -6580,7 +6578,7 @@ elif mode == 'Classification Models':
 								transformer = LabelBinarizer( pos_label=int( pos_label ),
 									neg_label=int( neg_label ),
 									sparse_output=bool( sparse_output ) )
-								result = transformer.train_transform(
+								result = transformer.fit_transform(
 									df_input[ target_col ].fillna( '' ).astype( str ).to_numpy( ) )
 								df_output = replace_columns( df_input, [ target_col ], result,
 									'label_binarizer' )
@@ -6627,7 +6625,7 @@ elif mode == 'Classification Models':
 									delimiter=delimiter )
 								transformer = MultiLabelBinarizer( classes=None,
 									sparse_output=bool( sparse_output ) )
-								result = transformer.train_transform( y_multi )
+								result = transformer.fit_transform( y_multi )
 								df_output = replace_columns( df_input, [ target_col ], result,
 									'multilabel_binarizer' )
 								commit_classification_processed_frame( df_input, df_output,
@@ -6681,7 +6679,7 @@ elif mode == 'Classification Models':
 								transformer = TfidfTransformer( norm=norm, use_idf=bool( use_idf ),
 									smooth_idf=bool( smooth_idf ),
 									sublinear_tf=bool( sublinear_tf ) )
-								result = transformer.train_transform(
+								result = transformer.fit_transform(
 									get_numeric_classification_subset( df_input,
 										text_count_cols ).to_numpy( ) )
 								df_output = replace_columns( df_input, text_count_cols, result,
@@ -6778,7 +6776,7 @@ elif mode == 'Classification Models':
 									remainder=remainder, sparse_threshold=float(
 										sparse_threshold ),
 									n_jobs=None, transformer_weights=None, verbose=False )
-								result = transformer.train_transform( df_input )
+								result = transformer.fit_transform( df_input )
 								df_output = normalize_result_frame( result=result,
 									index=df_input.index, prefix='column_transformer',
 									columns=None )
@@ -7055,7 +7053,7 @@ elif mode == 'Classification Models':
 							select_cols = get_valid_classification_columns( select_cols, df_input )
 							if require_classification_columns( select_cols, 'Variance Threshold' ):
 								selector = VarianceThreshold( thresh=float( threshold ) )
-								result = selector.train_transform(
+								result = selector.fit_transform(
 									get_numeric_classification_subset( df_input,
 										select_cols ).to_numpy( ) )
 								df_output = replace_columns( df_input, select_cols, result,
@@ -7115,7 +7113,7 @@ elif mode == 'Classification Models':
 									st.stop( )
 								selector = CCA( num=int( n_components ), scale=bool( scale ),
 									size=int( max_iter ) )
-								result = selector.train_transform(
+								result = selector.fit_transform(
 									get_numeric_classification_subset( df_input,
 										X_cols ).to_numpy( ),
 									get_numeric_classification_subset( df_input,
@@ -7157,7 +7155,7 @@ elif mode == 'Classification Models':
 							select_cols = get_valid_classification_columns( select_cols, df_input )
 							if require_classification_columns( select_cols, 'PCA' ):
 								selector = PCA( num=int( n_components ), solver=solver )
-								result = selector.train_transform(
+								result = selector.fit_transform(
 									get_numeric_classification_subset( df_input,
 										select_cols ).to_numpy( ) )
 								df_output = replace_columns( df_input, select_cols, result, 'pca' )
@@ -7207,7 +7205,7 @@ elif mode == 'Classification Models':
 									selector = SelectBest(
 										score_func=score_function_from_name( score_name ),
 										num=int( min( k_best, len( X_cols ) ) ) )
-									result = selector.train_transform(
+									result = selector.fit_transform(
 										get_numeric_classification_subset( df_input,
 											X_cols ).to_numpy( ),
 										df_input[ target_col ].to_numpy( ) )
@@ -7264,7 +7262,7 @@ elif mode == 'Classification Models':
 									selector = SelectPercent(
 										score_func=score_function_from_name( score_name ),
 										pct=int( percentile ) )
-									result = selector.train_transform(
+									result = selector.fit_transform(
 										get_numeric_classification_subset( df_input,
 											X_cols ).to_numpy( ),
 										df_input[ target_col ].to_numpy( ) )
@@ -7324,7 +7322,7 @@ elif mode == 'Classification Models':
 									X_input = get_numeric_classification_subset( df_input,
 										X_cols ).to_numpy( )
 									y_input = df_input[ target_col ].to_numpy( )
-									selector.train( X_input, y_input )
+									selector.fit( X_input, y_input )
 									result = selector.transform( X_input )
 									df_output = replace_columns( df_input, X_cols, result, 'sbs' )
 									commit_classification_processed_frame( df_input, df_output,
@@ -7375,7 +7373,7 @@ elif mode == 'Classification Models':
 									X_input = get_numeric_classification_subset( df_input,
 										X_cols ).to_numpy( )
 									y_input = df_input[ target_col ].to_numpy( )
-									selector.train( X_input, y_input )
+									selector.fit( X_input, y_input )
 									result = selector.transform( X_input )
 									df_output = replace_columns( df_input, X_cols, result, 'rfe' )
 									commit_classification_processed_frame( df_input, df_output,
@@ -7623,8 +7621,8 @@ elif mode == 'Classification Models':
 							size=float( perceptron_test_size ),
 							random=int( perceptron_random_state ) )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						df_scores = model.analyze( X_test, y_test )
 						df_scores = df_scores.copy( ) if isinstance( df_scores,
@@ -7791,8 +7789,8 @@ elif mode == 'Classification Models':
 							size=float( least_squares_test_size ),
 							random=int( least_squares_random_state ) )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						
 						df_scores = model.analyze( X_test, y_test )
@@ -7935,8 +7933,8 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( logistic_test_size ), random=int( logistic_random_state ) )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						df_scores = model.analyze( X_test, y_test ).copy( )
 						df_scores.insert( len( df_scores.columns ), 'Processing Time (Seconds)',
@@ -8085,8 +8083,8 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( ridge_test_size ), random=int( ridge_random_state ) )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						
 						df_scores = model.analyze( X_test, y_test )
@@ -8245,8 +8243,8 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( lasso_test_size ), random=int( lasso_random_state ) )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						
 						df_scores = model.score( X_test, y_test )
@@ -8443,8 +8441,8 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( gradient_test_size ), random=int( gradient_random_state ) )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						
 						df_scores = model.score( X_test, y_test )
@@ -8631,8 +8629,8 @@ elif mode == 'Classification Models':
 							            'samples after the train/test split.' )
 							st.stop( )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						df_scores = model.analyze( X_test, y_test )
 						df_scores = df_scores.copy( ) if isinstance( df_scores,
@@ -8798,8 +8796,8 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( svm_test_size ), random=int( svm_random_state ) )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						
 						df_scores = model.analyze( X_test, y_test )
@@ -8971,8 +8969,8 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( tree_test_size ), random=int( tree_random_state ) )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						
 						df_scores = model.analyze( X_test, y_test )
@@ -9142,8 +9140,8 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( forest_test_size ), random=int( forest_random_state ) )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						
 						df_scores = model.analyze( X_test, y_test )
@@ -9303,8 +9301,8 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( gb_test_size ), random=int( gb_random_state ) )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						df_scores = model.analyze( X_test, y_test )
 						df_scores = df_scores.copy( ) if isinstance( df_scores,
@@ -9453,8 +9451,8 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( ab_test_size ), random=int( ab_random_state ) )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						
 						df_scores = model.analyze( X_test, y_test )
@@ -9593,8 +9591,8 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( bag_test_size ), random=int( bag_random_state ) )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						df_scores = model.analyze( X_test, y_test )
 						df_scores = df_scores.copy( ) if isinstance( df_scores,
@@ -9785,8 +9783,8 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( vote_test_size ), random=int( vote_random_state ) )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						df_scores = model.score( X_test, y_test )
 						df_scores = df_scores.copy( ) if isinstance( df_scores,
@@ -9986,8 +9984,8 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( stack_test_size ), random=int( stack_random_state ) )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						df_scores = model.score( X_test, y_test )
 						df_scores = df_scores.copy( ) if isinstance( df_scores,
@@ -10167,8 +10165,8 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( mlp_test_size ), random=int( mlp_random_state ) )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						df_scores = model.score( X_test, y_test )
 						df_scores = df_scores.copy( ) if isinstance( df_scores,
@@ -10594,7 +10592,7 @@ elif mode == 'Regression Models':
 							if columns:
 								scaler = StandardScaler( )
 								df_processed = df_working.copy( )
-								result = scaler.train_transform(
+								result = scaler.fit_transform(
 									df_processed[ columns ].to_numpy( ) )
 								df_processed[ columns ] = result
 								st.session_state[ 'df_processed' ] = df_processed.copy( )
@@ -10625,7 +10623,7 @@ elif mode == 'Regression Models':
 							if scale_cols:
 								scaler = MinMaxScaler( )
 								df_processed = df_working.copy( )
-								result = scaler.train_transform(
+								result = scaler.fit_transform(
 									df_processed[ scale_cols ].to_numpy( ) )
 								df_processed[ scale_cols ] = result
 								st.session_state[ 'df_processed' ] = df_processed.copy( )
@@ -10656,7 +10654,7 @@ elif mode == 'Regression Models':
 							if scale_cols:
 								scaler = RobustScaler( )
 								df_processed = df_working.copy( )
-								result = scaler.train_transform(
+								result = scaler.fit_transform(
 									df_processed[ scale_cols ].to_numpy( ) )
 								
 								df_processed[ scale_cols ] = result
@@ -10690,7 +10688,7 @@ elif mode == 'Regression Models':
 							if scale_cols:
 								scaler = NormalScaler( norm=norm )
 								df_processed = df_working.copy( )
-								result = scaler.train_transform(
+								result = scaler.fit_transform(
 									df_processed[ scale_cols ].to_numpy( ) )
 								
 								df_processed[ columns ] = result
@@ -10723,7 +10721,7 @@ elif mode == 'Regression Models':
 							if scale_cols:
 								scaler = MaxAbsScaler( )
 								df_processed = df_working.copy( )
-								result = scaler.train_transform(
+								result = scaler.fit_transform(
 									df_processed[ scale_cols ].to_numpy( ) )
 								df_processed[ columns ] = result
 								st.session_state[ 'df_processed' ] = df_processed.copy( )
@@ -10762,7 +10760,7 @@ elif mode == 'Regression Models':
 									add_indicator=add_indicator )
 								
 								df_processed = df_working.copy( )
-								result = imputer.train_transform(
+								result = imputer.fit_transform(
 									df_processed[ impute_cols ].to_numpy( ) )
 								
 								df_processed = replace_columns( df_processed, impute_cols, result,
@@ -10800,7 +10798,7 @@ elif mode == 'Regression Models':
 							if impute_cols:
 								imputer = NearestImputer( neighbors=int( neighbors ) )
 								df_processed = df_working.copy( )
-								result = imputer.train_transform(
+								result = imputer.fit_transform(
 									df_processed[ impute_cols ].to_numpy( ) )
 								
 								df_processed = replace_columns( df_processed, impute_cols, result,
@@ -10841,7 +10839,7 @@ elif mode == 'Regression Models':
 							if impute_cols:
 								imputer = IterativeImputer( max_iter=int( max_iter ),
 									random_state=int( random_state ) )
-								result = imputer.train_transform(
+								result = imputer.fit_transform(
 									df_processed[ impute_cols ].to_numpy( ) )
 								
 								df_processed = replace_columns( df_processed, impute_cols, result,
@@ -10902,7 +10900,7 @@ elif mode == 'Regression Models':
 									add_indicator=add_indicator,
 									keep_empty_features=keep_empty_features )
 								
-								result = imputer.train_transform( df_input.to_numpy( ) )
+								result = imputer.fit_transform( df_input.to_numpy( ) )
 								df_processed = replace_columns( df_processed, impute_cols, result,
 									'simple_imputer' )
 								
@@ -10940,7 +10938,7 @@ elif mode == 'Regression Models':
 								use_container_width=True ):
 							if encode_cols:
 								encoder = OneHotEncoder( sparse=bool( sparse ), unknown=unknown )
-								result = encoder.train_transform(
+								result = encoder.fit_transform(
 									df_processed[ encode_cols ].astype( str ).to_numpy( ) )
 								
 								df_processed = replace_columns( df_processed, encode_cols, result,
@@ -10973,7 +10971,7 @@ elif mode == 'Regression Models':
 								use_container_width=True ):
 							if encode_cols:
 								encoder = OrdinalEncoder( )
-								result = encoder.train_transform(
+								result = encoder.fit_transform(
 									df_processed[ encode_cols ].astype( str ).to_numpy( ) )
 								df_processed[ encode_cols ] = result
 								st.session_state[ 'df_processed' ] = df_processed.copy( )
@@ -11004,7 +11002,7 @@ elif mode == 'Regression Models':
 								key='regression_label_encoder_apply', use_container_width=True ):
 							if target_col:
 								encoder = LabelEncoder( )
-								result = encoder.train_transform(
+								result = encoder.fit_transform(
 									df_processed[ target_col ].astype( str ).to_numpy( ) )
 								
 								df_processed[ target_col ] = result
@@ -11045,7 +11043,7 @@ elif mode == 'Regression Models':
 								encoder = TargetEncoder( )
 								X_enc = df_processed[ encode_cols ].astype( str ).to_numpy( )
 								y_enc = df_processed[ target_col ].to_numpy( )
-								result = encoder.train_transform( X_enc, y_enc )
+								result = encoder.fit_transform( X_enc, y_enc )
 								
 								df_processed = replace_columns( df_processed, encode_cols, result,
 									'target_encoder' )
@@ -11086,7 +11084,7 @@ elif mode == 'Regression Models':
 								encoder = PolynomialFeatures( degree=int( degree ),
 									interaction=bool( interaction ) )
 								
-								result = encoder.train_transform(
+								result = encoder.fit_transform(
 									df_processed[ poly_cols ].to_numpy( ) )
 								
 								df_processed = replace_columns( df_processed, poly_cols, result,
@@ -11130,7 +11128,7 @@ elif mode == 'Regression Models':
 								transformer = Binarizer( threshold=float( threshold ),
 									copy=bool( copy ) )
 								
-								result = transformer.train_transform(
+								result = transformer.fit_transform(
 									df_processed[ transform_cols ].to_numpy( ) )
 								
 								df_processed[ transform_cols ] = result
@@ -11174,7 +11172,7 @@ elif mode == 'Regression Models':
 									neg_label=int( neg_label ),
 									sparse_output=bool( sparse_output ) )
 								
-								result = transformer.train_transform(
+								result = transformer.fit_transform(
 									df_processed[ target_col ].astype( str ).to_numpy( ) )
 								
 								df_processed = replace_columns( df_processed, [ target_col ],
@@ -11221,7 +11219,7 @@ elif mode == 'Regression Models':
 								transformer = MultiLabelBinarizer( classes=None,
 									sparse_output=bool( sparse_output ) )
 								
-								result = transformer.train_transform( y_multi )
+								result = transformer.fit_transform( y_multi )
 								df_processed = replace_columns( df_processed, [ target_col ],
 									result, 'multilabel_binarizer' )
 								
@@ -11270,7 +11268,7 @@ elif mode == 'Regression Models':
 									smooth_idf=bool( smooth_idf ),
 									sublinear_tf=bool( sublinear_tf ) )
 								
-								result = transformer.train_transform(
+								result = transformer.fit_transform(
 									df_processed[ text_count_cols ].apply( pd.to_numeric,
 										errors='coerce' ).fillna( 0.0 ).to_numpy( ) )
 								
@@ -11357,7 +11355,7 @@ elif mode == 'Regression Models':
 										sparse_threshold ),
 									n_jobs=None, transformer_weights=None, verbose=False )
 								
-								result = transformer.train_transform( df_processed )
+								result = transformer.fit_transform( df_processed )
 								df_processed = normalize_result_frame( result=result,
 									index=df_processed.index, prefix='column_transformer',
 									columns=None )
@@ -11616,7 +11614,7 @@ elif mode == 'Regression Models':
 							if select_cols:
 								df_processed = df_working.copy( )
 								selector = VarianceThreshold( thresh=float( threshold ) )
-								result = selector.train_transform(
+								result = selector.fit_transform(
 									df_processed[ select_cols ].to_numpy( ) )
 								
 								df_processed = replace_columns( df_processed, select_cols, result,
@@ -11670,7 +11668,7 @@ elif mode == 'Regression Models':
 								selector = CCA( num=int( n_components ), scale=bool( scale ),
 									size=int( max_iter ) )
 								
-								result = selector.train_transform(
+								result = selector.fit_transform(
 									df_processed[ X_cols ].to_numpy( ),
 									df_processed[ y_cols ].to_numpy( ) )
 								
@@ -11711,7 +11709,7 @@ elif mode == 'Regression Models':
 								df_processed = df_working.copy( )
 								selector = PCA( num=int( n_components ), solver=solver )
 								
-								result = selector.train_transform(
+								result = selector.fit_transform(
 									df_processed[ select_cols ].to_numpy( ) )
 								
 								df_processed = replace_columns( df_processed, select_cols, result,
@@ -11761,7 +11759,7 @@ elif mode == 'Regression Models':
 									errors='coerce' ).fillna( 0.0 ).to_numpy( )
 								
 								y_input = df_processed[ target_col ].to_numpy( )
-								result = selector.train_transform( X_input, y_input )
+								result = selector.fit_transform( X_input, y_input )
 								df_processed = replace_columns( df_processed, X_cols, result,
 									'select_best' )
 								st.session_state[ 'df_processed' ] = df_processed.copy( )
@@ -11809,7 +11807,7 @@ elif mode == 'Regression Models':
 									errors='coerce' ).fillna( 0.0 ).to_numpy( )
 								
 								y_input = df_processed[ target_col ].to_numpy( )
-								result = selector.train_transform( X_input, y_input )
+								result = selector.fit_transform( X_input, y_input )
 								df_processed = replace_columns( df_processed, X_cols, result,
 									'select_percent' )
 								st.session_state[ 'df_processed' ] = df_processed.copy( )
@@ -11860,7 +11858,7 @@ elif mode == 'Regression Models':
 									errors='coerce' ).fillna( 0.0 ).to_numpy( )
 								
 								y_input = df_processed[ target_col ].to_numpy( )
-								selector.train( X_input, y_input )
+								selector.fit( X_input, y_input )
 								result = selector.transform( X_input )
 								df_processed = replace_columns( df_processed, X_cols, result,
 									'sbs' )
@@ -11906,7 +11904,7 @@ elif mode == 'Regression Models':
 									errors='coerce' ).fillna( 0.0 ).to_numpy( )
 								
 								y_input = df_processed[ target_col ].to_numpy( )
-								selector.train( X_input, y_input )
+								selector.fit( X_input, y_input )
 								result = selector.transform( X_input )
 								df_processed = replace_columns( df_processed, X_cols, result,
 									'rfe' )
@@ -12207,8 +12205,8 @@ elif mode == 'Regression Models':
 							            'valid training and testing partitions.' )
 							st.stop( )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						df_scores = model.analyze( X_test, y_test )
 						if not isinstance( df_scores, pd.DataFrame ):
@@ -12429,8 +12427,8 @@ elif mode == 'Regression Models':
 							            'valid training and testing partitions.' )
 							st.stop( )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						df_scores = model.analyze( X_test, y_test )
 						if not isinstance( df_scores, pd.DataFrame ):
@@ -12671,8 +12669,8 @@ elif mode == 'Regression Models':
 							            'valid training and testing partitions.' )
 							st.stop( )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						df_scores = model.analyze( X_test, y_test )
 						if not isinstance( df_scores, pd.DataFrame ):
@@ -12934,8 +12932,8 @@ elif mode == 'Regression Models':
 							            'valid training and testing partitions.' )
 							st.stop( )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						df_scores = model.analyze( X_test, y_test )
 						if not isinstance( df_scores, pd.DataFrame ):
@@ -13157,8 +13155,8 @@ elif mode == 'Regression Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( bayes_test_size ), random=int( bayes_random_state ) )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						df_scores = model.analyze( X_test, y_test ).copy( )
 						
@@ -13505,8 +13503,8 @@ elif mode == 'Regression Models':
 							            'Disable Early Stopping or use more observations.' )
 							st.stop( )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						df_scores = model.analyze( X_test, y_test )
 						
@@ -13776,9 +13774,9 @@ elif mode == 'Regression Models':
 							            'training observations.' )
 							st.stop( )
 						
-						model.train( X_train, y_train )
+						model.fit( X_train, y_train )
 						
-						y_prediction = model.project( X_test )
+						y_prediction = model.predict( X_test )
 						
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						
@@ -14070,8 +14068,8 @@ elif mode == 'Regression Models':
 							            'valid training and testing partitions.' )
 							st.stop( )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						
@@ -14386,9 +14384,9 @@ elif mode == 'Regression Models':
 							            'valid training and testing partitions.' )
 							st.stop( )
 						
-						model.train( X_train, y_train )
+						model.fit( X_train, y_train )
 						
-						y_prediction = model.project( X_test )
+						y_prediction = model.predict( X_test )
 						
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						
@@ -14777,8 +14775,8 @@ elif mode == 'Regression Models':
 							            'training and testing partitions.' )
 							st.stop( )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						
@@ -14990,8 +14988,8 @@ elif mode == 'Regression Models':
 							            'training and testing partitions.' )
 							st.stop( )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						
@@ -15416,8 +15414,8 @@ elif mode == 'Regression Models':
 							            'Disable N Iter No Change or use more observations.' )
 							st.stop( )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						
@@ -15628,8 +15626,8 @@ elif mode == 'Regression Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( vote_test_size ), random=int( vote_random_state ) )
 						
-						model.train( X_train, y_train )
-						y_prediction = np.asarray( model.project( X_test ), dtype=float ).reshape(
+						model.fit( X_train, y_train )
+						y_prediction = np.asarray( model.predict( X_test ), dtype=float ).reshape(
 							-1 )
 						
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -15834,8 +15832,8 @@ elif mode == 'Regression Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( stack_test_size ), random=int( stack_random_state ) )
 						
-						model.train( X_train, y_train )
-						y_prediction = model.project( X_test )
+						model.fit( X_train, y_train )
+						y_prediction = model.predict( X_test )
 						
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						
@@ -15886,7 +15884,7 @@ elif mode == 'Regression Models':
 		# ------------------------------------------------------------------
 		blue_divider( )
 		st.markdown( '##### Predictions' )
-		y_prediction = model.project( X_test )
+		y_prediction = model.predict( X_test )
 		df_predictions = pd.DataFrame(
 			{ 'Observed': y_test, 'Predicted': y_prediction, 'Residual': y_test - y_prediction } )
 		
@@ -16107,7 +16105,7 @@ elif mode == 'Clustering Models':
 								use_container_width=True ):
 							if scale_cols:
 								scaler = StandardScaler( )
-								result = scaler.train_transform(
+								result = scaler.fit_transform(
 									df_processed[ scale_cols ].to_numpy( ) )
 								df_processed[ scale_cols ] = result
 								commit_frame( df_processed )
@@ -16135,7 +16133,7 @@ elif mode == 'Clustering Models':
 								use_container_width=True ):
 							if scale_cols:
 								scaler = MinMaxScaler( )
-								result = scaler.train_transform(
+								result = scaler.fit_transform(
 									df_processed[ scale_cols ].to_numpy( ) )
 								df_processed[ scale_cols ] = result
 								commit_frame( df_processed )
@@ -16162,7 +16160,7 @@ elif mode == 'Clustering Models':
 								use_container_width=True ):
 							if scale_cols:
 								scaler = RobustScaler( )
-								result = scaler.train_transform(
+								result = scaler.fit_transform(
 									df_processed[ scale_cols ].to_numpy( ) )
 								df_processed[ scale_cols ] = result
 								commit_frame( df_processed )
@@ -16192,7 +16190,7 @@ elif mode == 'Clustering Models':
 								use_container_width=True ):
 							if scale_cols:
 								scaler = NormalScaler( norm=norm )
-								result = scaler.train_transform(
+								result = scaler.fit_transform(
 									df_processed[ scale_cols ].to_numpy( ) )
 								
 								df_processed[ scale_cols ] = result
@@ -16220,7 +16218,7 @@ elif mode == 'Clustering Models':
 								use_container_width=True ):
 							if scale_cols:
 								scaler = MaxAbsScaler( )
-								result = scaler.train_transform(
+								result = scaler.fit_transform(
 									df_processed[ scale_cols ].to_numpy( ) )
 								df_processed[ scale_cols ] = result
 								commit_frame( df_processed )
@@ -16253,7 +16251,7 @@ elif mode == 'Clustering Models':
 							if impute_cols:
 								imputer = MeanImputer( strategy='mean',
 									add_indicator=add_indicator )
-								result = imputer.train_transform(
+								result = imputer.fit_transform(
 									df_processed[ impute_cols ].to_numpy( ) )
 								df_processed = replace_columns( df_processed, impute_cols, result,
 									'mean_imputer' )
@@ -16286,7 +16284,7 @@ elif mode == 'Clustering Models':
 								use_container_width=True ):
 							if impute_cols:
 								imputer = NearestImputer( neighbors=int( neighbors ) )
-								result = imputer.train_transform(
+								result = imputer.fit_transform(
 									df_processed[ impute_cols ].to_numpy( ) )
 								df_processed = replace_columns( df_processed, impute_cols, result,
 									'nearest_imputer' )
@@ -16323,7 +16321,7 @@ elif mode == 'Clustering Models':
 							if impute_cols:
 								imputer = IterativeImputer( max_iter=int( max_iter ),
 									random_state=int( random_state ) )
-								result = imputer.train_transform(
+								result = imputer.fit_transform(
 									df_processed[ impute_cols ].to_numpy( ) )
 								df_processed = replace_columns( df_processed, impute_cols, result,
 									'iterative_imputer' )
@@ -16378,7 +16376,7 @@ elif mode == 'Clustering Models':
 									add_indicator=add_indicator,
 									keep_empty_features=keep_empty_features )
 								
-								result = imputer.train_transform( df_input.to_numpy( ) )
+								result = imputer.fit_transform( df_input.to_numpy( ) )
 								df_processed = replace_columns( df_processed, impute_cols, result,
 									'simple_imputer' )
 								
@@ -16414,7 +16412,7 @@ elif mode == 'Clustering Models':
 								use_container_width=True ):
 							if encode_cols:
 								encoder = OneHotEncoder( sparse=bool( sparse ), unknown=unknown )
-								result = encoder.train_transform(
+								result = encoder.fit_transform(
 									df_processed[ encode_cols ].astype( str ).to_numpy( ) )
 								
 								df_processed = replace_columns( df_processed, encode_cols, result,
@@ -16443,7 +16441,7 @@ elif mode == 'Clustering Models':
 								use_container_width=True ):
 							if encode_cols:
 								encoder = OrdinalEncoder( )
-								result = encoder.train_transform(
+								result = encoder.fit_transform(
 									df_processed[ encode_cols ].astype( str ).to_numpy( ) )
 								df_processed[ encode_cols ] = result
 								commit_frame( df_processed )
@@ -16470,7 +16468,7 @@ elif mode == 'Clustering Models':
 								use_container_width=True ):
 							if target_col:
 								encoder = LabelEncoder( )
-								result = encoder.train_transform(
+								result = encoder.fit_transform(
 									df_processed[ target_col ].astype( str ).to_numpy( ) )
 								
 								df_processed[ target_col ] = result
@@ -16504,7 +16502,7 @@ elif mode == 'Clustering Models':
 								encoder = TargetEncoder( )
 								X_enc = df_processed[ encode_cols ].astype( str ).to_numpy( )
 								y_enc = df_processed[ target_col ].to_numpy( )
-								result = encoder.train_transform( X_enc, y_enc )
+								result = encoder.fit_transform( X_enc, y_enc )
 								
 								df_processed = replace_columns( df_processed, encode_cols, result,
 									'target_encoder' )
@@ -16543,7 +16541,7 @@ elif mode == 'Clustering Models':
 								encoder = PolynomialFeatures( degree=int( degree ),
 									interaction=bool( interaction ) )
 								
-								result = encoder.train_transform(
+								result = encoder.fit_transform(
 									df_processed[ poly_cols ].to_numpy( ) )
 								
 								df_processed = replace_columns( df_processed, poly_cols, result,
@@ -16580,7 +16578,7 @@ elif mode == 'Clustering Models':
 								df_processed = df_working.copy( )
 								transformer = Binarizer( threshold=float( threshold ),
 									copy=bool( copy ) )
-								result = transformer.train_transform(
+								result = transformer.fit_transform(
 									df_processed[ transform_cols ].to_numpy( ) )
 								
 								df_processed[ transform_cols ] = result
@@ -16619,7 +16617,7 @@ elif mode == 'Clustering Models':
 									neg_label=int( neg_label ),
 									sparse_output=bool( sparse_output ) )
 								
-								result = transformer.train_transform(
+								result = transformer.fit_transform(
 									df_processed[ target_col ].astype( str ).to_numpy( ) )
 								
 								df_processed = replace_columns( df_processed, [ target_col ],
@@ -16660,7 +16658,7 @@ elif mode == 'Clustering Models':
 								transformer = MultiLabelBinarizer( classes=None,
 									sparse_output=bool( sparse_output ) )
 								
-								result = transformer.train_transform( y_multi )
+								result = transformer.fit_transform( y_multi )
 								df_processed = replace_columns( df_processed, [ target_col ],
 									result, 'multilabel_binarizer' )
 								
@@ -16703,7 +16701,7 @@ elif mode == 'Clustering Models':
 									smooth_idf=bool( smooth_idf ),
 									sublinear_tf=bool( sublinear_tf ) )
 								
-								result = transformer.train_transform(
+								result = transformer.fit_transform(
 									df_processed[ text_count_cols ].apply( pd.to_numeric,
 										errors='coerce' ).fillna( 0.0 ).to_numpy( ) )
 								
@@ -16782,7 +16780,7 @@ elif mode == 'Clustering Models':
 										sparse_threshold ),
 									n_jobs=None, transformer_weights=None, verbose=False )
 								
-								result = transformer.train_transform( df_processed )
+								result = transformer.fit_transform( df_processed )
 								df_processed = normalize_result_frame( result=result,
 									index=df_processed.index, prefix='column_transformer',
 									columns=None )
@@ -17011,7 +17009,7 @@ elif mode == 'Clustering Models':
 							if select_cols:
 								df_processed = df_working.copy( )
 								selector = VarianceThreshold( thresh=float( threshold ) )
-								result = selector.train_transform(
+								result = selector.fit_transform(
 									df_processed[ select_cols ].to_numpy( ) )
 								
 								df_processed = replace_columns( df_processed, select_cols, result,
@@ -17059,7 +17057,7 @@ elif mode == 'Clustering Models':
 								selector = CCA( num=int( n_components ), scale=bool( scale ),
 									size=int( max_iter ) )
 								
-								result = selector.train_transform(
+								result = selector.fit_transform(
 									df_processed[ X_cols ].to_numpy( ),
 									df_processed[ y_cols ].to_numpy( ) )
 								
@@ -17096,7 +17094,7 @@ elif mode == 'Clustering Models':
 								df_processed = df_working.copy( )
 								selector = PCA( num=int( n_components ), solver=solver )
 								
-								result = selector.train_transform(
+								result = selector.fit_transform(
 									df_processed[ select_cols ].to_numpy( ) )
 								
 								df_processed = replace_columns( df_processed, select_cols, result,
@@ -17141,7 +17139,7 @@ elif mode == 'Clustering Models':
 									errors='coerce' ).fillna( 0.0 ).to_numpy( )
 								
 								y_input = df_processed[ target_col ].to_numpy( )
-								result = selector.train_transform( X_input, y_input )
+								result = selector.fit_transform( X_input, y_input )
 								df_processed = replace_columns( df_processed, X_cols, result,
 									'select_best' )
 								commit_frame( df_processed )
@@ -17184,7 +17182,7 @@ elif mode == 'Clustering Models':
 									errors='coerce' ).fillna( 0.0 ).to_numpy( )
 								
 								y_input = df_processed[ target_col ].to_numpy( )
-								result = selector.train_transform( X_input, y_input )
+								result = selector.fit_transform( X_input, y_input )
 								df_processed = replace_columns( df_processed, X_cols, result,
 									'select_percent' )
 								commit_frame( df_processed )
@@ -17235,7 +17233,7 @@ elif mode == 'Clustering Models':
 									errors='coerce' ).fillna( 0.0 ).to_numpy( )
 								
 								y_input = df_processed[ target_col ].to_numpy( )
-								selector.train( X_input, y_input )
+								selector.fit( X_input, y_input )
 								result = selector.transform( X_input )
 								df_processed = replace_columns( df_processed, X_cols, result,
 									'sbs' )
@@ -17282,7 +17280,7 @@ elif mode == 'Clustering Models':
 									errors='coerce' ).fillna( 0.0 ).to_numpy( )
 								
 								y_input = df_processed[ target_col ].to_numpy( )
-								selector.train( X_input, y_input )
+								selector.fit( X_input, y_input )
 								result = selector.transform( X_input )
 								df_processed = replace_columns( df_processed, X_cols, result,
 									'rfe' )
@@ -17447,7 +17445,7 @@ elif mode == 'Clustering Models':
 					
 					try:
 						start_time = time.time( )
-						labels = model.project( X )
+						labels = model.predict( X )
 						elapsed_seconds = time.time( ) - start_time
 						df_results = df_cluster_input.copy( )
 						df_results[ 'Cluster' ] = labels
@@ -17654,7 +17652,7 @@ elif mode == 'Clustering Models':
 						p=float( p_value ), n_jobs=int( n_jobs ) )
 					
 					start_time = time.time( )
-					labels = model.project( X )
+					labels = model.predict( X )
 					elapsed_seconds = time.time( ) - start_time
 					df_results = df_cluster_input.copy( )
 					df_results[ 'Cluster' ] = labels
@@ -17881,7 +17879,7 @@ elif mode == 'Clustering Models':
 								agglomerative_clusters )) )
 					
 					start_time = time.time( )
-					labels = model.project( X )
+					labels = model.predict( X )
 					elapsed_seconds = time.time( ) - start_time
 					df_results = df_cluster_input.copy( )
 					df_results[ 'Cluster' ] = labels
@@ -18168,7 +18166,7 @@ elif mode == 'Clustering Models':
 						verbose=spectral_verbose )
 					
 					start_time = time.time( )
-					labels = model.project( X )
+					labels = model.predict( X )
 					elapsed_seconds = time.time( ) - start_time
 					df_results = df_cluster_input.copy( )
 					df_results[ 'Cluster' ] = labels
@@ -18428,7 +18426,7 @@ elif mode == 'Clustering Models':
 						n_jobs=optics_n_jobs )
 					
 					start_time = time.time( )
-					labels = model.project( X )
+					labels = model.predict( X )
 					elapsed_seconds = time.time( ) - start_time
 					df_results = df_cluster_input.copy( )
 					df_results[ 'Cluster' ] = labels
@@ -18638,7 +18636,7 @@ elif mode == 'Clustering Models':
 						cluster_all=mean_shift_cluster_all )
 					
 					start_time = time.time( )
-					labels = model.project( X )
+					labels = model.predict( X )
 					elapsed_seconds = time.time( ) - start_time
 					df_results = df_cluster_input.copy( )
 					df_results[ 'Cluster' ] = labels
@@ -18825,7 +18823,7 @@ elif mode == 'Clustering Models':
 						verbose=affinity_verbose, random_state=affinity_random_state )
 					
 					start_time = time.time( )
-					labels = model.project( X )
+					labels = model.predict( X )
 					elapsed_seconds = time.time( ) - start_time
 					df_results = df_cluster_input.copy( )
 					df_results[ 'Cluster' ] = labels
@@ -19017,9 +19015,9 @@ elif mode == 'Clustering Models':
 					
 					start_time = time.time( )
 					if birch_compute_labels:
-						labels = model.project( X )
+						labels = model.predict( X )
 					else:
-						model.train( X )
+						model.fit( X )
 						labels = model.predict( X )
 					
 					elapsed_seconds = time.time( ) - start_time
@@ -19265,9 +19263,9 @@ elif mode == 'Time-Series Models':
 					
 					model = LaggingSeries( lag=lag_linear_order )
 					start_time = time.time( )
-					model.train( series )
+					model.fit( series )
 					metrics = model.analyze( )
-					forecast = model.project( n_steps=lag_linear_horizon )
+					forecast = model.predict( n_steps=lag_linear_horizon )
 					elapsed_seconds = time.time( ) - start_time
 					df_metrics = pd.DataFrame(
 						[ { 'Metric': metric, 'Value': float( value ) } for metric, value in
@@ -19507,9 +19505,9 @@ elif mode == 'Time-Series Models':
 						rando=lag_boost_random_state )
 					
 					start_time = time.time( )
-					model.train( series )
+					model.fit( series )
 					metrics = model.analyze( )
-					forecast = model.project( n_steps=lag_boost_horizon )
+					forecast = model.predict( n_steps=lag_boost_horizon )
 					elapsed_seconds = time.time( ) - start_time
 					df_metrics = pd.DataFrame(
 						[ { 'Metric': metric, 'Value': float( value ) } for metric, value in
@@ -19711,9 +19709,9 @@ elif mode == 'Time-Series Models':
 						solver_options=None )
 					
 					start_time = time.time( )
-					model.train( series )
+					model.fit( series )
 					metrics = model.analyze( )
-					forecast = model.project( n_steps=lag_quantile_horizon )
+					forecast = model.predict( n_steps=lag_quantile_horizon )
 					elapsed_seconds = time.time( ) - start_time
 					if metrics is None:
 						metrics = { }
@@ -19884,9 +19882,9 @@ elif mode == 'Time-Series Models':
 					arima_order = (arima_p, arima_d, arima_q)
 					model = ARIMA( order=arima_order )
 					start_time = time.time( )
-					model.train( series )
+					model.fit( series )
 					metrics = model.analyze( )
-					forecast = model.project( n_steps=arima_horizon )
+					forecast = model.predict( n_steps=arima_horizon )
 					elapsed_seconds = time.time( ) - start_time
 					if metrics is None:
 						metrics = { }
@@ -20093,9 +20091,9 @@ elif mode == 'Time-Series Models':
 					
 					model = SARIMA( order=nonseasonal_order, seasonal=seasonal_order )
 					start_time = time.time( )
-					model.train( series )
+					model.fit( series )
 					metrics = model.analyze( )
-					forecast = model.project( n_steps=sarima_horizon )
+					forecast = model.predict( n_steps=sarima_horizon )
 					elapsed_seconds = time.time( ) - start_time
 					if metrics is None:
 						metrics = { }
