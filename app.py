@@ -17226,8 +17226,7 @@ elif mode == 'Clustering Models':
 								classifier = KNeighborsRegressor( ) if target_type == 'continuous' else KNeighborsClassifier( )
 								scoring = r2_score if target_type == 'continuous' else accuracy_score
 								selector = SBS( classifier=classifier, scoring=scoring, k_features=int( k_features ),
-									test_size=float( test_size ), random_state=int( random_state
-									) )
+									test_size=float( test_size ), random_state=int( random_state ) )
 								
 								X_input = df_processed[ X_cols ].apply( pd.to_numeric,
 									errors='coerce' ).fillna( 0.0 ).to_numpy( )
@@ -17235,8 +17234,7 @@ elif mode == 'Clustering Models':
 								y_input = df_processed[ target_col ].to_numpy( )
 								selector.fit( X_input, y_input )
 								result = selector.transform( X_input )
-								df_processed = replace_columns( df_processed, X_cols, result,
-									'sbs' )
+								df_processed = replace_columns( df_processed, X_cols, result, 'sbs' )
 								
 								commit_frame( df_processed )
 								st.success( 'SBS applied.' )
