@@ -597,6 +597,24 @@ def reset_classification_mode_state( ) -> None:
 	st.session_state[ 'elapsed_seconds' ] = 0.0
 	st.session_state[ 'target_count' ] = 0.0
 
+def clear_regression_results( ) -> None:
+	"""Clear the fitted regression results.
+
+	Purpose:
+	    Invalidates the fitted model, test and training partitions, predictions, and metrics
+	    while retaining the prepared dataset and selected columns.
+
+	Returns:
+	    None: Clears regression results in Streamlit session state.
+	"""
+	for key in ( 'model', 'X_train', 'X_test', 'y_train', 'y_test', 'y_prediction' ):
+		st.session_state[ key ] = None
+
+	for key in ( 'df_scores', 'df_regression_scores', 'df_predictions', 'df_coefficients' ):
+		st.session_state[ key ] = pd.DataFrame( )
+
+	st.session_state[ 'elapsed_seconds' ] = 0.0
+
 def reset_regression_mode_state( ) -> None:
 	"""Reset state owned by the regression workflow.
 
@@ -12035,16 +12053,17 @@ elif mode == 'Regression Models':
 			st.warning( '⚠️ The regression target contains non-finite values.' )
 			st.stop( )
 		
+		previous_target = st.session_state.get( 'y_series' )
+		if (previous_target is None or previous_target.name != target_name or
+				not y_series.equals( previous_target ) or
+				not X_data.equals( st.session_state.get( 'X_data' ) )):
+			clear_regression_results( )
+
 		df_regression = df_model.copy( )
 		st.session_state[ 'df_model' ] = df_model.copy( )
 		st.session_state[ 'df_regression' ] = df_regression.copy( )
 		st.session_state[ 'X_data' ] = X_data.copy( )
 		st.session_state[ 'y_series' ] = y_series.copy( )
-		st.session_state[ 'X_train' ]=None
-		st.session_state[ 'X_test' ]=None
-		st.session_state[ 'y_train' ]=None
-		st.session_state[ 'y_test' ]=None
-		st.session_state[ 'y_prediction' ]=None
 		
 		# ------------------------------------------------------------------
 		# REGRESSION MODELS
@@ -13076,10 +13095,8 @@ elif mode == 'Regression Models':
 						st.session_state[ key ] = value
 					
 					st.session_state[ 'df_regression' ] = df_model.copy( )
-					st.session_state[ 'df_scores' ] = pd.DataFrame( )
-					st.session_state[ 'df_predictions' ] = pd.DataFrame( )
-					st.session_state[ 'df_coefficients' ] = pd.DataFrame( )
-					st.session_state[ 'regression_bayes_elapsed_seconds' ]=None
+					clear_regression_results( )
+					st.session_state[ 'regression_bayes_elapsed_seconds' ] = None
 					st.rerun( )
 				
 				if train_bayes:
@@ -13143,7 +13160,6 @@ elif mode == 'Regression Models':
 						model.train( X_train, y_train )
 						y_prediction = model.project( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
-						st.session_state[ 'regression_bayes_elapsed_seconds' ] = elapsed_seconds
 						df_scores = model.analyze( X_test, y_test ).copy( )
 						
 						if df_scores is not None and not df_scores.empty:
@@ -13168,7 +13184,10 @@ elif mode == 'Regression Models':
 							'Coefficient': np.asarray( model.model.coef_ ).reshape( -1 ) } )
 						
 						st.session_state[ 'elapsed_seconds' ] = elapsed_seconds
-						st.session_state[ 'model' ] = model.copy( )
+						st.session_state[ 'regression_bayes_elapsed_seconds' ] = elapsed_seconds
+						st.session_state[ 'model' ] = model
+						st.session_state[ 'y_prediction' ] = y_prediction.copy( )
+						st.session_state[ 'df_coefficients' ] = df_coefficients.copy( )
 						st.session_state[ 'X_train' ] = X_train.copy( )
 						st.session_state[ 'y_train' ] = y_train.copy( )
 						st.session_state[ 'X_test' ] = X_test.copy( )
@@ -15475,9 +15494,8 @@ elif mode == 'Regression Models':
 						st.session_state[ key ] = value
 					
 					st.session_state[ 'df_regression' ] = df_model.copy( )
-					st.session_state[ 'df_scores' ] = pd.DataFrame( )
-					st.session_state[ 'df_predictions' ] = pd.DataFrame( )
-					st.session_state[ 'regression_vote_elapsed_seconds' ]=None
+					clear_regression_results( )
+					st.session_state[ 'regression_vote_elapsed_seconds' ] = None
 				
 				st.caption(
 					'Average predictions from multiple regressors fit on the full dataset.' )
@@ -15741,20 +15759,26 @@ elif mode == 'Regression Models':
 					train_stack = st.button( '🚂 Train Stacking Regressor',
 						key='regression_stack_train', use_container_width=True )
 				
-				with stack_btn_2:
-					reset_stack = st.button( '🔄 Reset Stacking Regressor',
-						key='regression_stack_reset', use_container_width=True )
-				
-				if reset_stack:
+				def reset_stacking_regressor( ) -> None:
+					"""Restore Stacking Regressor defaults.
+
+					Purpose:
+						Resets the widgets before Streamlit renders them and clears the fitted results.
+
+					Returns:
+						None: Updates the Stacking Regressor controls and shared results in session state.
+					"""
 					for key, value in stack_defaults.items( ):
 						st.session_state[ key ] = value
-					
+
 					st.session_state[ 'df_regression' ] = df_model.copy( )
-					st.session_state[ 'df_scores' ] = pd.DataFrame( )
-					st.session_state[ 'df_predictions' ] = pd.DataFrame( )
-					st.session_state[ 'regression_stack_elapsed_seconds' ]=None
-					st.rerun( )
-				
+					clear_regression_results( )
+					st.session_state[ 'regression_stack_elapsed_seconds' ] = None
+
+				with stack_btn_2:
+					st.button( '🔄 Reset Stacking Regressor', key='regression_stack_reset',
+						use_container_width=True, on_click=reset_stacking_regressor )
+
 				if train_stack:
 					try:
 						df_training = df_model.copy( )
