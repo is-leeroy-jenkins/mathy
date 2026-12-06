@@ -4563,6 +4563,7 @@ with st.sidebar:
 		loaded_source_kind = ''
 		loaded_database_table = ''
 		loaded_declared_schema: Dict[ str, str ] = { }
+		
 		if source == 'Default Data':
 			df_loaded = pd.read_excel( cfg.DEFAULT_DATA )
 			loaded_original = df_loaded.copy( )
