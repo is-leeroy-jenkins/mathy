@@ -255,11 +255,10 @@ class KMeans( Cluster ):
 	silouette: Optional[ float ]
 	v_measure: Optional[ float ]
 	
-	def __init__( self, clusters: int=8, init: object='k-means++',
-			n_init: object='auto', tol: float=0.0001, rando: int | None=42,
-			max_iter: int=300, verbose: int=0, copy_x: bool=True,
-			algorithm: str='lloyd', n_clusters: int | None=None,
-			random_state: int | None=None ) -> None:
+	def __init__( self, clusters: int = 8, init: object = 'k-means++', n_init: object = 'auto',
+		tol: float = 0.0001, rando: int | None = 42, max_iter: int = 300, verbose: int = 0,
+		copy_x: bool = True, algorithm: str = 'lloyd', n_clusters: int | None = None,
+		random_state: int | None = None ) -> None:
 		"""Initialize clustering object.
 		
 		Purpose:
@@ -313,7 +312,7 @@ class KMeans( Cluster ):
 		
 		Returns:
 		    list[str]: Public member names exposed by the object."""
-		return [ 'model', 'train', 'score', 'project', 'transform', 'analyze', 'n_clusters',
+		return [ 'model', 'fit', 'score', 'predict', 'transform', 'analyze', 'n_clusters',
 			'init', 'n_init', 'random_state', 'tolerance', 'max_iter', 'verbose', 'copy_x',
 			'algorithm', 'clusters', 'centroids_', 'labels', 'inertia', 'silouette', 'homogeneity',
 			'mutual_info', 'v_measure', 'iterations', 'features', 'prediction' ]
@@ -492,8 +491,7 @@ class KMeans( Cluster ):
 		        
 		
 		Returns:
-		    np.ndarray | None: Transformed cluster-space representation produced by the
-		                       estimator.
+		    np.ndarray | None: Transformed cluster-space representation produced by the estimator.
 		
 		Raises:
 		    Error: Raised when validation, estimator execution, metric calculation, or wrapped
@@ -706,7 +704,7 @@ class DBSCAN( Cluster ):
 		
 		Returns:
 		    list[str]: Public member names exposed by the object."""
-		return [ 'model', 'train', 'score', 'project', 'analyze', 'epsilon', 'eps', 'min_samples',
+		return [ 'model', 'fit', 'score', 'fit_predict', 'analyze', 'epsilon', 'eps', 'min_samples',
 			'metric', 'metric_params', 'algorithm', 'leaf_size', 'p', 'n_jobs', 'labels',
 			'core_samples', 'components', 'features', 'prediction', 'silouette', 'homogeneity',
 			'mutual_info', 'v_measure', 'completeness' ]
@@ -800,8 +798,7 @@ class DBSCAN( Cluster ):
 		
 		Args:
 		    X (np.ndarray): Feature matrix of training data with shape (n_samples, n_features).
-		                    
-		
+		    
 		Returns:
 		    DBSCAN | None: Fitted object instance.
 		
@@ -821,7 +818,7 @@ class DBSCAN( Cluster ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def predict( self, X: np.ndarray ) -> np.ndarray | None:
+	def fit_predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -831,11 +828,9 @@ class DBSCAN( Cluster ):
 		
 		Args:
 		    X (np.ndarray): Feature matrix of training data with shape (n_samples, n_features).
-		                    
-		
+		    
 		Returns:
-		    np.ndarray | None: Cluster labels or projection output generated for the supplied
-		                       samples.
+		    np.ndarray | None: Cluster labels or projection output generated for the supplied samples.
 		
 		Raises:
 		    Error: Raised when validation, estimator execution, metric calculation, or wrapped
@@ -848,7 +843,7 @@ class DBSCAN( Cluster ):
 			exception = Error( e )
 			exception.module = 'clusters'
 			exception.cause = 'DBSCAN'
-			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'fit_predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -957,7 +952,7 @@ class Agglomerative( Cluster ):
 		
 		Returns:
 		    list[str]: Public member names exposed by the object."""
-		return [ 'model', 'train', 'score', 'project', 'analyze', 'create_model', 'n_clusters',
+		return [ 'model', 'fit', 'score', 'fit_predict', 'analyze', 'create_model', 'n_clusters',
 			'metric', 'affinity', 'memory', 'connectivity', 'compute_full_tree', 'linkage',
 			'distance_threshold', 'compute_distances', 'labels', 'children', 'distances', 'leaves',
 			'connected_components', 'features', 'prediction', 'silouette', 'homogeneity',
@@ -1134,7 +1129,7 @@ class Agglomerative( Cluster ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def predict( self, X: np.ndarray ) -> np.ndarray | None:
+	def fit_predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -1162,7 +1157,7 @@ class Agglomerative( Cluster ):
 			exception = Error( e )
 			exception.module = 'clusters'
 			exception.cause = 'Agglomerative'
-			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'fit_predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1418,9 +1413,9 @@ class Spectral( Cluster ):
 		    list[str]: Public member names exposed by the object."""
 		return [ 'model', 'n_clusters', 'eigen_solver', 'n_components', 'random_state', 'n_init',
 			'gamma', 'affinity', 'n_neighbors', 'eigen_tolerance', 'assign_labels', 'degree',
-			'coef0', 'kernel_params', 'n_jobs', 'verbose', 'labels', 'features', 'train', 'score',
-			'project', 'analyze', 'silouette', 'homogeneity', 'mutual_info', 'v_measure',
-			'completeness', 'prediction' ]
+			'coef0', 'kernel_params', 'n_jobs', 'verbose', 'labels', 'features', 'fit', 'score',
+			'predict', 'analyze', 'silouette', 'homogeneity', 'mutual_info', 'v_measure',
+			'completeness', 'prediction', 'fit_predict' ]
 	
 	@property
 	def labels( self ) -> np.ndarray:
@@ -1487,7 +1482,7 @@ class Spectral( Cluster ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def predict( self, X: np.ndarray ) -> np.ndarray | None:
+	def fit_predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -1514,7 +1509,7 @@ class Spectral( Cluster ):
 			exception = Error( e )
 			exception.module = 'clusters'
 			exception.cause = 'Spectral'
-			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'fit_predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1714,7 +1709,7 @@ class MeanShift( Cluster ):
 		
 		Returns:
 		    list[str]: Public member names exposed by the object."""
-		return [ 'model', 'train', 'score', 'project', 'predict', 'analyze', 'bandwidth', 'seeds',
+		return [ 'model', 'fit', 'score', 'fit_predict', 'predict', 'analyze', 'bandwidth', 'seeds',
 			'bin_seeding', 'min_bin_freq', 'cluster_all', 'n_jobs', 'max_iter', 'labels',
 			'clusters', 'centroids_', 'iterations', 'features', 'silouette', 'homogeneity',
 			'mutual_info', 'v_measure', 'completeness', 'prediction' ]
@@ -1831,7 +1826,7 @@ class MeanShift( Cluster ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def predict( self, X: np.ndarray ) -> np.ndarray | None:
+	def fit_predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -1858,7 +1853,7 @@ class MeanShift( Cluster ):
 			exception = Error( e )
 			exception.module = 'clusters'
 			exception.cause = 'MeanShift'
-			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'fit_predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1894,7 +1889,7 @@ class MeanShift( Cluster ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def score( self, X: np.ndarray, y: Optional[ np.ndarray ] = None ) -> pd.DataFrame | None:
+	def score( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> pd.DataFrame | None:
 		"""Score.
 		
 		Purpose:
@@ -1948,7 +1943,7 @@ class MeanShift( Cluster ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def analyze( self, X: np.ndarray, y: Optional[ np.ndarray ] = None ) -> Dict[ str, Any ] | None:
+	def analyze( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> Dict[ str, Any ] | None:
 		"""Analyze.
 		
 		Purpose:
@@ -1971,7 +1966,6 @@ class MeanShift( Cluster ):
 		           clustering logic fails."""
 		try:
 			throw_if( 'X', X )
-			
 			if self.prediction is None or len( self.prediction ) != len( X ):
 				labels = self.model.fit_predict( X )
 				self.prediction = labels
@@ -2093,8 +2087,8 @@ class AffinityPropagation( Cluster ):
 		
 		Returns:
 		    list[str]: Public member names exposed by the object."""
-		return [ 'model', 'train', 'score', 'project', 'predict', 'analyze', 'damping', 'max_iter',
-			'convergence_iter', 'copy', 'preference', 'affinity', 'verbose', 'random_state',
+		return [ 'model', 'score', 'fit', 'predict', 'fit_predict',  'analyze', 'damping',
+			'max_iter', 'convergence_iter', 'copy', 'preference', 'affinity', 'verbose', 'random_state',
 			'labels', 'clusters', 'centroids_', 'affinity_matrix', 'iterations', 'features',
 			'prediction', 'silouette', 'homogeneity', 'mutual_info', 'v_measure', 'completeness' ]
 	
@@ -2227,7 +2221,7 @@ class AffinityPropagation( Cluster ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def predict( self, X: np.ndarray ) -> np.ndarray | None:
+	def fit_predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -2254,7 +2248,7 @@ class AffinityPropagation( Cluster ):
 			exception = Error( e )
 			exception.module = 'clusters'
 			exception.cause = 'AffinityPropagation'
-			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'fit_predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -2473,7 +2467,7 @@ class Birch( Cluster ):
 		
 		Returns:
 		    list[str]: Public member names exposed by the object."""
-		return [ 'model', 'score', 'project', 'predict', 'train', 'transform', 'analyze',
+		return [ 'model', 'score', 'fit', 'predict', 'fit_predict', 'transform', 'analyze',
 			'threshold', 'branching_factor', 'n_clusters', 'compute_labels', 'labels',
 			'subcluster_centers', 'centroids_', 'subcluster_labels', 'features', 'silouette',
 			'homogeneity', 'mutual_info', 'v_measure', 'completeness', 'prediction' ]
@@ -2590,7 +2584,7 @@ class Birch( Cluster ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def predict( self, X: np.ndarray ) -> np.ndarray | None:
+	def fit_predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -2617,7 +2611,7 @@ class Birch( Cluster ):
 			exception = Error( e )
 			exception.module = 'clusters'
 			exception.cause = 'Birch'
-			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'fit_predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -2917,8 +2911,8 @@ class OPTICS( Cluster ):
 		
 		Returns:
 		    list[str]: Public member names exposed by the object."""
-		return [ 'model', 'train', 'score', 'project', 'analyze', 'min_samples', 'max_eps',
-			'metric', 'p', 'metric_params', 'cluster_method', 'eps', 'xi',
+		return [ 'model', 'score', 'fit', 'analyze', 'min_samples', 'max_eps',
+			'metric', 'p', 'metric_params', 'cluster_method', 'eps', 'xi', 'fit_predict',
 			'predecessor_correction', 'min_cluster_size', 'algorithm', 'leaf_size', 'memory',
 			'n_jobs', 'labels', 'ordering', 'reachability', 'core_distances', 'predecessor',
 			'features', 'prediction', 'silouette', 'homogeneity', 'mutual_info',
@@ -3057,7 +3051,7 @@ class OPTICS( Cluster ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def predict( self, X: np.ndarray ) -> np.ndarray | None:
+	def fit_predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
