@@ -75,7 +75,6 @@ from sklearn.metrics import (confusion_matrix, roc_curve, auc, r2_score, accurac
 
 try:
 	from xgboost import XGBClassifier
-	
 	has_xgb = True
 except Exception:
 	has_xgb = False
