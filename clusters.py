@@ -124,7 +124,7 @@ class Cluster( ):
 		    None: This method initializes the object and does not return a value."""
 		pass
 	
-	def train( self, X: np.ndarray ) -> object | None:
+	def fit( self, X: np.ndarray ) -> object | None:
 		"""Train.
 		
 		Purpose:
@@ -142,7 +142,7 @@ class Cluster( ):
 		    NotImplementedError: Raised when the base interface method is called directly."""
 		raise NotImplementedError
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -416,7 +416,7 @@ class KMeans( Cluster ):
 			raise AttributeError( 'The model data has not been trained!' )
 		return self.model.n_features_in_
 	
-	def train( self, X: np.ndarray ) -> KMeans | None:
+	def fit( self, X: np.ndarray ) -> KMeans | None:
 		"""Train.
 		
 		Purpose:
@@ -443,11 +443,11 @@ class KMeans( Cluster ):
 			exception = Error( e )
 			exception.module = 'clusters'
 			exception.cause = 'KMeans'
-			exception.method = 'train( self, X: np.ndarray ) -> KMeans | None'
+			exception.method = 'fit( self, X: np.ndarray ) -> KMeans | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -476,7 +476,7 @@ class KMeans( Cluster ):
 			exception = Error( e )
 			exception.module = 'clusters'
 			exception.cause = 'KMeans'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -790,7 +790,7 @@ class DBSCAN( Cluster ):
 			raise AttributeError( 'The model data has not been trained!' )
 		return self.model.n_features_in_
 	
-	def train( self, X: np.ndarray ) -> DBSCAN | None:
+	def fit( self, X: np.ndarray ) -> DBSCAN | None:
 		"""Train the DBSCAN model.
 		
 		Purpose:
@@ -817,11 +817,11 @@ class DBSCAN( Cluster ):
 			exception = Error( e )
 			exception.module = 'clusters'
 			exception.cause = 'DBSCAN'
-			exception.method = 'train( self, X: np.ndarray ) -> DBSCAN | None'
+			exception.method = 'fit( self, X: np.ndarray ) -> DBSCAN | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -848,7 +848,7 @@ class DBSCAN( Cluster ):
 			exception = Error( e )
 			exception.module = 'clusters'
 			exception.cause = 'DBSCAN'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1102,7 +1102,7 @@ class Agglomerative( Cluster ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> Agglomerative | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> Agglomerative | None:
 		"""Train.
 		
 		Purpose:
@@ -1130,11 +1130,11 @@ class Agglomerative( Cluster ):
 			exception = Error( e )
 			exception.module = 'clusters'
 			exception.cause = 'Agglomerative'
-			exception.method = 'train( self, X: np.ndarray ) -> Agglomerative | None'
+			exception.method = 'fit( self, X: np.ndarray ) -> Agglomerative | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -1162,7 +1162,7 @@ class Agglomerative( Cluster ):
 			exception = Error( e )
 			exception.module = 'clusters'
 			exception.cause = 'Agglomerative'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1456,7 +1456,7 @@ class Spectral( Cluster ):
 			raise AttributeError( 'The model data has not been trained!' )
 		return self.model.n_features_in_
 	
-	def train( self, X: np.ndarray ) -> Spectral | None:
+	def fit( self, X: np.ndarray ) -> Spectral | None:
 		"""Train.
 		
 		Purpose:
@@ -1483,11 +1483,11 @@ class Spectral( Cluster ):
 			exception = Error( e )
 			exception.module = 'clusters'
 			exception.cause = 'Spectral'
-			exception.method = 'train( self, X: np.ndarray ) -> Spectral | None'
+			exception.method = 'fit( self, X: np.ndarray ) -> Spectral | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -1514,7 +1514,7 @@ class Spectral( Cluster ):
 			exception = Error( e )
 			exception.module = 'clusters'
 			exception.cause = 'Spectral'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1800,7 +1800,7 @@ class MeanShift( Cluster ):
 			raise AttributeError( 'The model data has not been trained!' )
 		return self.model.n_features_in_
 	
-	def train( self, X: np.ndarray ) -> MeanShift | None:
+	def fit( self, X: np.ndarray ) -> MeanShift | None:
 		"""Train.
 		
 		Purpose:
@@ -1827,11 +1827,11 @@ class MeanShift( Cluster ):
 			exception = Error( e )
 			exception.module = 'clusters'
 			exception.cause = 'MeanShift'
-			exception.method = 'train( self, X: np.ndarray ) -> MeanShift | None'
+			exception.method = 'fit( self, X: np.ndarray ) -> MeanShift | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -1858,7 +1858,7 @@ class MeanShift( Cluster ):
 			exception = Error( e )
 			exception.module = 'clusters'
 			exception.cause = 'MeanShift'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -2196,7 +2196,7 @@ class AffinityPropagation( Cluster ):
 			raise AttributeError( 'The model data has not been trained!' )
 		return self.model.n_features_in_
 	
-	def train( self, X: np.ndarray ) -> AffinityPropagation | None:
+	def fit( self, X: np.ndarray ) -> AffinityPropagation | None:
 		"""Train.
 		
 		Purpose:
@@ -2223,11 +2223,11 @@ class AffinityPropagation( Cluster ):
 			exception = Error( e )
 			exception.module = 'clusters'
 			exception.cause = 'AffinityPropagation'
-			exception.method = 'train( self, X: np.ndarray ) -> AffinityPropagation | None'
+			exception.method = 'fit( self, X: np.ndarray ) -> AffinityPropagation | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -2254,7 +2254,7 @@ class AffinityPropagation( Cluster ):
 			exception = Error( e )
 			exception.module = 'clusters'
 			exception.cause = 'AffinityPropagation'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -2558,7 +2558,7 @@ class Birch( Cluster ):
 			raise AttributeError( 'The model data has not been trained!' )
 		return self.model.n_features_in_
 	
-	def train( self, X: np.ndarray ) -> Birch | None:
+	def fit( self, X: np.ndarray ) -> Birch | None:
 		"""Train.
 		
 		Purpose:
@@ -2586,11 +2586,11 @@ class Birch( Cluster ):
 			exception = Error( e )
 			exception.module = 'clusters'
 			exception.cause = 'Birch'
-			exception.method = 'train( self, X: np.ndarray ) -> Birch | None'
+			exception.method = 'fit( self, X: np.ndarray ) -> Birch | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -2617,7 +2617,7 @@ class Birch( Cluster ):
 			exception = Error( e )
 			exception.module = 'clusters'
 			exception.cause = 'Birch'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -3026,7 +3026,7 @@ class OPTICS( Cluster ):
 			raise AttributeError( 'The model data has not been trained!' )
 		return self.model.n_features_in_
 	
-	def train( self, X: np.ndarray ) -> OPTICS | None:
+	def fit( self, X: np.ndarray ) -> OPTICS | None:
 		"""Train.
 		
 		Purpose:
@@ -3053,11 +3053,11 @@ class OPTICS( Cluster ):
 			exception = Error( e )
 			exception.module = 'clusters'
 			exception.cause = 'OPTICS'
-			exception.method = 'train( self, X: np.ndarray ) -> OPTICS | None'
+			exception.method = 'fit( self, X: np.ndarray ) -> OPTICS | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -3083,7 +3083,7 @@ class OPTICS( Cluster ):
 			exception = Error( e )
 			exception.module = 'clusters'
 			exception.cause = 'OPTICS'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	

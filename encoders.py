@@ -101,7 +101,7 @@ class Encoder( ):
 		    None: This method initializes the object and does not return a value."""
 		self.transformed_data = None
 	
-	def train( self, X: np.ndarray ) -> object | None:
+	def fit( self, X: np.ndarray ) -> object | None:
 		"""Fit an encoder.
 		
 		Purpose:
@@ -140,7 +140,7 @@ class Encoder( ):
 		    NotImplementedError: Raised when the base method is called directly."""
 		raise NotImplementedError( )
 	
-	def train_transform( self, X: np.ndarray ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray ) -> np.ndarray:
 		"""Fit and transform input values.
 		
 		Purpose:
@@ -249,7 +249,7 @@ class OneHotEncoder( Encoder ):
 		else:
 			return self.model.categories_
 	
-	def train( self, X: np.ndarray ) -> OneHotEncoder | None:
+	def fit( self, X: np.ndarray ) -> OneHotEncoder | None:
 		"""Fit the one-hot encoder.
 		
 		Purpose:
@@ -272,7 +272,7 @@ class OneHotEncoder( Encoder ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'OneHotEncoder'
-			exception.method = 'train( self, X: np.ndarray ) -> OneHotEncoder | None'
+			exception.method = 'fit( self, X: np.ndarray ) -> OneHotEncoder | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -303,7 +303,7 @@ class OneHotEncoder( Encoder ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray ) -> np.ndarray:
 		"""Fit and transform categorical values.
 		
 		Purpose:
@@ -326,7 +326,7 @@ class OneHotEncoder( Encoder ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'OneHotEncoder'
-			exception.method = 'train_transform( self, X: np.ndarray ) -> np.ndarray'
+			exception.method = 'fit_transform( self, X: np.ndarray ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -416,7 +416,7 @@ class OrdinalEncoder( Encoder ):
 		else:
 			return self.model.categories_
 	
-	def train( self, X: np.ndarray ) -> OrdinalEncoder | None:
+	def fit( self, X: np.ndarray ) -> OrdinalEncoder | None:
 		"""Fit the ordinal encoder.
 		
 		Purpose:
@@ -439,7 +439,7 @@ class OrdinalEncoder( Encoder ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'OrdinalEncoder'
-			exception.method = 'train( self, X: np.ndarray ) -> OrdinalEncoder | None'
+			exception.method = 'fit( self, X: np.ndarray ) -> OrdinalEncoder | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -470,7 +470,7 @@ class OrdinalEncoder( Encoder ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray ) -> np.ndarray:
 		"""Fit and transform categorical values.
 		
 		Purpose:
@@ -493,7 +493,7 @@ class OrdinalEncoder( Encoder ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'OrdinalEncoder'
-			exception.method = 'train_transform( self, X: np.ndarray ) -> np.ndarray'
+			exception.method = 'fit_transform( self, X: np.ndarray ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -582,7 +582,7 @@ class LabelEncoder( Encoder ):
 		else:
 			return self.model.classes_
 	
-	def train( self, X: np.ndarray ) -> LabelEncoder | None:
+	def fit( self, X: np.ndarray ) -> LabelEncoder | None:
 		"""Fit the label encoder.
 		
 		Purpose:
@@ -605,7 +605,7 @@ class LabelEncoder( Encoder ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'LabelEncoder'
-			exception.method = 'train( self, X: np.ndarray ) -> LabelEncoder | None'
+			exception.method = 'fit( self, X: np.ndarray ) -> LabelEncoder | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -636,7 +636,7 @@ class LabelEncoder( Encoder ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray ) -> np.ndarray:
 		"""Fit and transform label values.
 		
 		Purpose:
@@ -659,7 +659,7 @@ class LabelEncoder( Encoder ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'LabelEncoder'
-			exception.method = 'train_transform( self, X: np.ndarray ) -> np.ndarray'
+			exception.method = 'fit_transform( self, X: np.ndarray ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -815,7 +815,7 @@ class TargetEncoder( Encoder ):
 		else:
 			return self.model.categories_
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> TargetEncoder | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> TargetEncoder | None:
 		"""Fit the target encoder.
 		
 		Purpose:
@@ -841,7 +841,7 @@ class TargetEncoder( Encoder ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'TargetEncoder'
-			exception.method = 'train( self, *args ) -> TargetEncoder | None'
+			exception.method = 'fit( self, *args ) -> TargetEncoder | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -872,7 +872,7 @@ class TargetEncoder( Encoder ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray, y: np.ndarray ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray, y: np.ndarray ) -> np.ndarray:
 		"""Fit and transform categorical values.
 		
 		Purpose:
@@ -898,7 +898,7 @@ class TargetEncoder( Encoder ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'TargetEncoder'
-			exception.method = 'train_transform( self, *args ) -> np.ndarray'
+			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 
@@ -972,7 +972,7 @@ class PolynomialFeatures( Encoder ):
 		else:
 			return self.model.powers_
 	
-	def train( self, X: np.ndarray ) -> PolynomialFeatures | None:
+	def fit( self, X: np.ndarray ) -> PolynomialFeatures | None:
 		"""Fit the polynomial transformer.
 		
 		Purpose:
@@ -995,7 +995,7 @@ class PolynomialFeatures( Encoder ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'PolynomialFeatures'
-			exception.method = 'train( self, X: np.ndarray ) -> PolynomialFeatures | None'
+			exception.method = 'fit( self, X: np.ndarray ) -> PolynomialFeatures | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1027,7 +1027,7 @@ class PolynomialFeatures( Encoder ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray ) -> np.ndarray:
 		"""Fit and transform polynomial features.
 		
 		Purpose:
@@ -1052,6 +1052,6 @@ class PolynomialFeatures( Encoder ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'PolynomialFeatures'
-			exception.method = 'train_transform( self, X: np.ndarray ) -> np.ndarray'
+			exception.method = 'fit_transform( self, X: np.ndarray ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception

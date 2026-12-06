@@ -103,7 +103,7 @@ class Transformer( ):
 		    None: This method initializes the object and does not return a value."""
 		self.transformed_data = None
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> object | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> object | None:
 		"""Fit Transformer.
 		
 		Purpose:
@@ -141,7 +141,7 @@ class Transformer( ):
 		    NotImplementedError: Raised when the base interface method is called directly."""
 		raise NotImplementedError( )
 	
-	def train_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform with Transformer.
 		
 		Purpose:
@@ -234,7 +234,7 @@ class Binarizer( Transformer ):
 		return [ 'threshold', 'copy', 'model', 'transformed_data', 'train', 'transform',
 			'train_transform' ]
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> Binarizer | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> Binarizer | None:
 		"""Fit Binarizer.
 		
 		Purpose:
@@ -260,7 +260,7 @@ class Binarizer( Transformer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'Binarizer'
-			exception.method = 'train( self, *args ) -> Binarizer | None'
+			exception.method = 'fit( self, *args ) -> Binarizer | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -292,7 +292,7 @@ class Binarizer( Transformer ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform with Binarizer.
 		
 		Purpose:
@@ -318,7 +318,7 @@ class Binarizer( Transformer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'Binarizer'
-			exception.method = 'train_transform( self, *args ) -> np.ndarray'
+			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 
@@ -418,7 +418,7 @@ class LabelBinarizer( Transformer ):
 		else:
 			return self.model.y_type_
 	
-	def train( self, y: np.ndarray ) -> LabelBinarizer | None:
+	def fit( self, y: np.ndarray ) -> LabelBinarizer | None:
 		"""Fit LabelBinarizer.
 		
 		Purpose:
@@ -441,7 +441,7 @@ class LabelBinarizer( Transformer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'LabelBinarizer'
-			exception.method = 'train( self, y: np.ndarray ) -> LabelBinarizer | None'
+			exception.method = 'fit( self, y: np.ndarray ) -> LabelBinarizer | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -472,7 +472,7 @@ class LabelBinarizer( Transformer ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, y: np.ndarray ) -> np.ndarray:
+	def fit_transform( self, y: np.ndarray ) -> np.ndarray:
 		"""Fit and transform with LabelBinarizer.
 		
 		Purpose:
@@ -495,7 +495,7 @@ class LabelBinarizer( Transformer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'LabelBinarizer'
-			exception.method = 'train_transform( self, y: np.ndarray ) -> np.ndarray'
+			exception.method = 'fit_transform( self, y: np.ndarray ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -597,7 +597,7 @@ class MultiLabelBinarizer( Transformer ):
 		else:
 			return self.model.classes_
 	
-	def train( self, y: np.ndarray ) -> MultiLabelBinarizer | None:
+	def fit( self, y: np.ndarray ) -> MultiLabelBinarizer | None:
 		"""Fit MultiLabelBinarizer.
 		
 		Purpose:
@@ -620,7 +620,7 @@ class MultiLabelBinarizer( Transformer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'MultiLabelBinarizer'
-			exception.method = 'train( self, y: np.ndarray ) -> MultiLabelBinarizer | None'
+			exception.method = 'fit( self, y: np.ndarray ) -> MultiLabelBinarizer | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -651,7 +651,7 @@ class MultiLabelBinarizer( Transformer ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, y: np.ndarray ) -> np.ndarray:
+	def fit_transform( self, y: np.ndarray ) -> np.ndarray:
 		"""Fit and transform with MultiLabelBinarizer.
 		
 		Purpose:
@@ -674,7 +674,7 @@ class MultiLabelBinarizer( Transformer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'MultiLabelBinarizer'
-			exception.method = 'train_transform( self, y: np.ndarray ) -> np.ndarray'
+			exception.method = 'fit_transform( self, y: np.ndarray ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -801,7 +801,7 @@ class TfidfTransformer( Transformer ):
 		else:
 			return self.model.n_features_in_
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> TfidfTransformer | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> TfidfTransformer | None:
 		"""Fit TfidfTransformer.
 		
 		Purpose:
@@ -827,7 +827,7 @@ class TfidfTransformer( Transformer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'TfidfTransformer'
-			exception.method = 'train( self, *args ) -> TfidfTransformer | None'
+			exception.method = 'fit( self, *args ) -> TfidfTransformer | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -859,7 +859,7 @@ class TfidfTransformer( Transformer ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform with TfidfTransformer.
 		
 		Purpose:
@@ -885,7 +885,7 @@ class TfidfTransformer( Transformer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'TfidfTransformer'
-			exception.method = 'train_transform( self, *args ) -> np.ndarray'
+			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 
@@ -973,7 +973,7 @@ class ColumnTransformer( Transformer ):
 		return [ 'model', 'transformers', 'remainder', 'transformer_weights', 'sparse_threshold',
 			'n_jobs', 'verbose', 'transformed_data', 'train', 'transform', 'train_transform' ]
 	
-	def train( self, X: np.ndarray,
+	def fit( self, X: np.ndarray,
 			y: Optional[ np.ndarray ]=None ) -> ColumnTransformer | None:
 		"""Fit ColumnTransformer.
 		
@@ -1000,7 +1000,7 @@ class ColumnTransformer( Transformer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'ColumnTransformer'
-			exception.method = 'train( self, *args ) -> ColumnTransformer | None'
+			exception.method = 'fit( self, *args ) -> ColumnTransformer | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1033,7 +1033,7 @@ class ColumnTransformer( Transformer ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray,
+	def fit_transform( self, X: np.ndarray,
 			y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform with ColumnTransformer.
 		
@@ -1061,7 +1061,7 @@ class ColumnTransformer( Transformer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'ColumnTransformer'
-			exception.method = 'train_transform( self, *args ) -> np.ndarray'
+			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 
@@ -1244,7 +1244,7 @@ class TfidfVectorizer( Transformer ):
 		else:
 			return self.model.idf_
 	
-	def train( self, text: List[ str ] | np.ndarray,
+	def fit( self, text: List[ str ] | np.ndarray,
 			y: Optional[ np.ndarray ]=None ) -> TfidfVectorizer | None:
 		"""Fit TfidfVectorizer.
 		
@@ -1270,7 +1270,7 @@ class TfidfVectorizer( Transformer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'TfidfVectorizer'
-			exception.method = 'train( self, *args ) -> TfidfVectorizer | None'
+			exception.method = 'fit( self, *args ) -> TfidfVectorizer | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1301,7 +1301,7 @@ class TfidfVectorizer( Transformer ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, text: List[ str ] | np.ndarray,
+	def fit_transform( self, text: List[ str ] | np.ndarray,
 			y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform with TfidfVectorizer.
 		
@@ -1327,7 +1327,7 @@ class TfidfVectorizer( Transformer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'TfidfVectorizer'
-			exception.method = 'train_transform( self, *args ) -> np.ndarray'
+			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1497,7 +1497,7 @@ class CountVectorizer( Transformer ):
 			'transformed_data',
 			'train', 'transform', 'train_transform', 'inverse_transform' ]
 	
-	def train( self, text: List[ str ] | np.ndarray,
+	def fit( self, text: List[ str ] | np.ndarray,
 			y: Optional[ np.ndarray ]=None ) -> CountVectorizer | None:
 		"""Fit CountVectorizer.
 		
@@ -1523,7 +1523,7 @@ class CountVectorizer( Transformer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'CountVectorizer'
-			exception.method = 'train( self, *args ) -> CountVectorizer | None'
+			exception.method = 'fit( self, *args ) -> CountVectorizer | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1554,7 +1554,7 @@ class CountVectorizer( Transformer ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, text: List[ str ] | np.ndarray,
+	def fit_transform( self, text: List[ str ] | np.ndarray,
 			y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform with CountVectorizer.
 		
@@ -1580,7 +1580,7 @@ class CountVectorizer( Transformer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'CountVectorizer'
-			exception.method = 'train_transform( self, *args ) -> np.ndarray'
+			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1745,7 +1745,7 @@ class HashVectorizer( Transformer ):
 			'binary', 'norm', 'alternate_sign', 'n_features', 'dtype', 'transformed_data', 'train',
 			'transform', 'train_transform', 'inverse_transform' ]
 	
-	def train( self, text: List[ str ] | np.ndarray,
+	def fit( self, text: List[ str ] | np.ndarray,
 			y: Optional[ np.ndarray ]=None ) -> HashVectorizer | None:
 		"""Fit HashVectorizer.
 		
@@ -1770,7 +1770,7 @@ class HashVectorizer( Transformer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'HashVectorizer'
-			exception.method = 'train( self, *args ) -> HashVectorizer | None'
+			exception.method = 'fit( self, *args ) -> HashVectorizer | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1801,7 +1801,7 @@ class HashVectorizer( Transformer ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, text: List[ str ] | np.ndarray,
+	def fit_transform( self, text: List[ str ] | np.ndarray,
 			y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform with HashVectorizer.
 		
@@ -1827,7 +1827,7 @@ class HashVectorizer( Transformer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'HashVectorizer'
-			exception.method = 'train_transform( self, *args ) -> np.ndarray'
+			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1959,7 +1959,7 @@ class DictVectorizer( Transformer ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: List[ Dict[ str, Any ] ],
+	def fit( self, X: List[ Dict[ str, Any ] ],
 			y: Optional[ np.ndarray ]=None ) -> DictVectorizer | None:
 		"""Fit DictVectorizer.
 		
@@ -1986,7 +1986,7 @@ class DictVectorizer( Transformer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'DictVectorizer'
-			exception.method = 'train( self, *args ) -> DictVectorizer | None'
+			exception.method = 'fit( self, *args ) -> DictVectorizer | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -2019,7 +2019,7 @@ class DictVectorizer( Transformer ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: List[ Dict[ str, Any ] ],
+	def fit_transform( self, X: List[ Dict[ str, Any ] ],
 		y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform with DictVectorizer.
 		
@@ -2047,7 +2047,7 @@ class DictVectorizer( Transformer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'DictVectorizer'
-			exception.method = 'train_transform( self, *args ) -> np.ndarray'
+			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -2141,7 +2141,7 @@ class FeatureHasher( Transformer ):
 		return [ 'model', 'n_features', 'input_type', 'dtype', 'alternate_sign',
 			'transformed_data', 'train', 'transform', 'train_transform', 'inverse_transform' ]
 	
-	def train( self, X: List[ Dict[ str, Any ] ] | List[ Tuple[ str, Any ] ] | List[ str ],
+	def fit( self, X: List[ Dict[ str, Any ] ] | List[ Tuple[ str, Any ] ] | List[ str ],
 			y: Optional[ np.ndarray ]=None ) -> FeatureHasher | None:
 		"""Fit FeatureHasher.
 		
@@ -2170,7 +2170,7 @@ class FeatureHasher( Transformer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'FeatureHasher'
-			exception.method = 'train( self, *args ) -> FeatureHasher | None'
+			exception.method = 'fit( self, *args ) -> FeatureHasher | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -2205,7 +2205,7 @@ class FeatureHasher( Transformer ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: List[ Dict[ str, Any ] ] | List[ Tuple[ str, Any ] ] | List[ str ],
+	def fit_transform( self, X: List[ Dict[ str, Any ] ] | List[ Tuple[ str, Any ] ] | List[ str ],
 			y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform with FeatureHasher.
 		
@@ -2235,7 +2235,7 @@ class FeatureHasher( Transformer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'FeatureHasher'
-			exception.method = 'train_transform( self, *args ) -> np.ndarray'
+			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	

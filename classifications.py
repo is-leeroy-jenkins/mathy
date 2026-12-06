@@ -44,8 +44,10 @@
 ******************************************************************************************
 """
 from __future__ import annotations
+
 from typing import Dict
 from typing import Optional, List, Tuple, Any
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -56,21 +58,15 @@ import sklearn.neighbors as skn
 import sklearn.neural_network as snn
 import sklearn.svm as skv
 import sklearn.tree as skd
-from sklearn.model_selection import train_test_split as split
-from matplotlib import markers
-from matplotlib.colors import ListedColormap
-import seaborn as sns
-from seaborn import colors
-from sklearn.base import ClassifierMixin
-from sklearn.multiclass import OneVsRestClassifier
-from sklearn import __version__ as sklearn_version
 from packaging.version import Version
+from sklearn import __version__ as sklearn_version
+from sklearn.base import ClassifierMixin
 from sklearn.metrics import (recall_score, precision_score, confusion_matrix, classification_report,
-                             auc, roc_curve, average_precision_score, balanced_accuracy_score,
-                             ConfusionMatrixDisplay, accuracy_score, top_k_accuracy_score, f1_score,
-                             hinge_loss, log_loss, mean_squared_error, root_mean_squared_error,
-                             mean_absolute_error, median_absolute_error)
+	auc, roc_curve, balanced_accuracy_score, ConfusionMatrixDisplay, accuracy_score, f1_score)
+from sklearn.model_selection import train_test_split as split
+from sklearn.multiclass import OneVsRestClassifier
 from sklearn.preprocessing import Binarizer
+
 from boogr import Error, Logger
 
 def throw_if( name: str, value: object ) -> None:
@@ -195,7 +191,7 @@ class Classifier( ):
 		    NotImplementedError: Raised when the `split_data` operation cannot complete."""
 		raise NotImplementedError
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> object | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> object | None:
 		"""Train the classifier.
 		
 		Purpose:
@@ -214,7 +210,7 @@ class Classifier( ):
 		    NotImplementedError: Raised when the `train` operation cannot complete."""
 		raise NotImplementedError
 	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Generate classifier predictions.
 		
 		Purpose:
@@ -292,7 +288,7 @@ class Classifier( ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			self.testing_score = float( self.model.score( X, y ) )
 			if self.training_score is None:
 				self.training_score = self.testing_score
@@ -378,7 +374,7 @@ class Classifier( ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			self.confusion_matrix_values = confusion_matrix( y, y_pred )
 			ConfusionMatrixDisplay( self.confusion_matrix_values ).plot( values_format='d' )
 			plt.title( 'Confusion Matrix' )
@@ -629,7 +625,7 @@ class Perceptron( Classifier ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> Perceptron | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> Perceptron | None:
 		"""Train the classifier.
 		
 		Purpose:
@@ -656,11 +652,11 @@ class Perceptron( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'Perceptron'
-			exception.method = 'train( self, *args ) -> Perceptron | None'
+			exception.method = 'fit( self, *args ) -> Perceptron | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Generates classifier predictions.
 		
 		Purpose:
@@ -685,7 +681,7 @@ class Perceptron( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'Perceptron'
-			exception.method = 'project( self, *args ) -> np.ndarray'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -769,7 +765,7 @@ class Perceptron( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			self.confusion_matrix_values = confusion_matrix( y, y_pred )
 			ConfusionMatrixDisplay( self.confusion_matrix_values ).plot( values_format='d' )
 			plt.title( 'Confusion Matrix' )
@@ -808,7 +804,7 @@ class Perceptron( Classifier ):
 			_training = self.training_score if self.training_score is not None else 0.0
 			_testing = self.testing_score if self.testing_score is not None else 0.0
 			_text = f'Training Score = {_training:.1%}\nTesting Score = {_testing:.1%}\n'
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			plt.figure( figsize=(8, 6) )
 			sns.regplot( x=y, y=y_pred, scatter_kws={ 'alpha': 0.6 }, line_kws={ 'color': 'red' } )
 			plt.plot( [ y.min( ), y.max( ) ], [ y.min( ), y.max( ) ], 'k--',
@@ -1067,7 +1063,7 @@ class LeastSquares( Classifier ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> LeastSquares | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> LeastSquares | None:
 		"""Train the classifier.
 		
 		Purpose:
@@ -1094,11 +1090,11 @@ class LeastSquares( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'LeastSquares'
-			exception.method = 'train( self, *args ) -> LeastSquares | None'
+			exception.method = 'fit( self, *args ) -> LeastSquares | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Generate classifier predictions.
 		
 		Purpose:
@@ -1122,7 +1118,7 @@ class LeastSquares( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'LeastSquares'
-			exception.method = 'project( self, *args ) -> np.ndarray'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1206,7 +1202,7 @@ class LeastSquares( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			self.confusion_matrix_values = confusion_matrix( y, y_pred )
 			ConfusionMatrixDisplay( self.confusion_matrix_values ).plot( values_format='d' )
 			plt.title( 'Confusion Matrix' )
@@ -1245,7 +1241,7 @@ class LeastSquares( Classifier ):
 			_training = self.training_score if self.training_score is not None else 0.0
 			_testing = self.testing_score if self.testing_score is not None else 0.0
 			_text = f'Training Score = {_training:.1%}\nTesting Score = {_testing:.1%}\n'
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			plt.figure( figsize=(8, 6) )
 			sns.regplot( x=y, y=y_pred, scatter_kws={ 'alpha': 0.6 }, line_kws={ 'color': 'red' } )
 			plt.plot( [ y.min( ), y.max( ) ], [ y.min( ), y.max( ) ], 'k--',
@@ -1583,7 +1579,7 @@ class LogisticRegression( Classifier ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> LogisticRegression:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> LogisticRegression:
 		"""Train the classifier.
 		
 		Purpose:
@@ -1610,11 +1606,11 @@ class LogisticRegression( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'LogisticRegression'
-			exception.method = 'train( self, *args ) -> LogisticRegression | None'
+			exception.method = 'fit( self, *args ) -> LogisticRegression | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Generate classifier predictions.
 		
 		Purpose:
@@ -1639,7 +1635,7 @@ class LogisticRegression( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'LogisticRegression'
-			exception.method = 'project( self, *args ) -> np.ndarray'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1723,7 +1719,7 @@ class LogisticRegression( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			self.confusion_matrix_values = confusion_matrix( y, y_pred )
 			ConfusionMatrixDisplay( self.confusion_matrix_values ).plot( values_format='d' )
 			plt.title( 'Confusion Matrix' )
@@ -1810,7 +1806,7 @@ class LogisticRegression( Classifier ):
 			_training = self.training_score if self.training_score is not None else 0.0
 			_testing = self.testing_score if self.testing_score is not None else 0.0
 			_text = f'Training Score = {_training:.1%}\nTesting Score = {_testing:.1%}\n'
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			plt.figure( figsize=(8, 6) )
 			sns.regplot( x=y, y=y_pred, scatter_kws={ 'alpha': 0.6 }, line_kws={ 'color': 'red' } )
 			plt.plot( [ y.min( ), y.max( ) ], [ y.min( ), y.max( ) ], 'k--',
@@ -2011,7 +2007,7 @@ class Ridge( Classifier ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> Ridge | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> Ridge | None:
 		"""Train the classifier.
 		
 		Purpose:
@@ -2037,11 +2033,11 @@ class Ridge( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'Ridge'
-			exception.method = 'train( self, *args ) -> Ridge | None'
+			exception.method = 'fit( self, *args ) -> Ridge | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: np.ndarray=None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: np.ndarray=None ) -> np.ndarray:
 		"""Generate classifier predictions.
 		
 		Purpose:
@@ -2066,7 +2062,7 @@ class Ridge( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'Ridge'
-			exception.method = 'project( self, *args ) -> np.ndarray'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -2390,7 +2386,7 @@ class Lasso( Classifier ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> Lasso | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> Lasso | None:
 		"""Train the classifier.
 		
 		Purpose:
@@ -2416,11 +2412,11 @@ class Lasso( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'Lasso'
-			exception.method = 'train( self, *args ) -> Lasso | None'
+			exception.method = 'fit( self, *args ) -> Lasso | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: np.ndarray = None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: np.ndarray = None ) -> np.ndarray:
 		"""Generate classifier predictions.
 		
 		Purpose:
@@ -2447,7 +2443,7 @@ class Lasso( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'Lasso'
-			exception.method = 'project( self, *args ) -> np.ndarray'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -2783,7 +2779,7 @@ class GradientDescent( Classifier ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> GradientDescent | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> GradientDescent | None:
 		"""Train the classifier.
 		
 		Purpose:
@@ -2809,11 +2805,11 @@ class GradientDescent( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'GradientDescent'
-			exception.method = 'train( self, *args ) -> GradientDescent | None'
+			exception.method = 'fit( self, *args ) -> GradientDescent | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: np.ndarray = None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: np.ndarray = None ) -> np.ndarray:
 		"""Generate classifier predictions.
 		
 		Purpose:
@@ -2838,7 +2834,7 @@ class GradientDescent( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'GradientDescent'
-			exception.method = 'project( self, *args ) -> np.ndarray'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -3229,7 +3225,7 @@ class NearestNeighbor( Classifier ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> NearestNeighbor | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> NearestNeighbor | None:
 		"""Train the classifier.
 		
 		Purpose:
@@ -3256,11 +3252,11 @@ class NearestNeighbor( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'NearestNeighbor'
-			exception.method = 'train( self, *args ) -> NearestNeighbor | None'
+			exception.method = 'fit( self, *args ) -> NearestNeighbor | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Generate classifier predictions.
 		
 		Purpose:
@@ -3285,7 +3281,7 @@ class NearestNeighbor( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'NearestNeighbor'
-			exception.method = 'project( self, *args ) -> np.ndarray'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -3397,7 +3393,7 @@ class NearestNeighbor( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			self.confusion_matrix_values = confusion_matrix( y, y_pred )
 			ConfusionMatrixDisplay( self.confusion_matrix_values ).plot( values_format='d' )
 			plt.title( 'Confusion Matrix' )
@@ -3769,7 +3765,7 @@ class DecisionTree( Classifier ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> DecisionTree | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> DecisionTree | None:
 		"""Train the classifier.
 		
 		Purpose:
@@ -3796,11 +3792,11 @@ class DecisionTree( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'DecisionTree'
-			exception.method = 'train( self, *args ) -> DecisionTree | None'
+			exception.method = 'fit( self, *args ) -> DecisionTree | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Generate classifier predictions.
 		
 		Purpose:
@@ -3825,7 +3821,7 @@ class DecisionTree( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'DecisionTree'
-			exception.method = 'project( self, *args ) -> np.ndarray'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -3939,7 +3935,7 @@ class DecisionTree( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			self.confusion_matrix_values = confusion_matrix( y, y_pred )
 			ConfusionMatrixDisplay( self.confusion_matrix_values ).plot( values_format='d' )
 			plt.title( 'Confusion Matrix' )
@@ -4027,7 +4023,7 @@ class DecisionTree( Classifier ):
 			_training = self.training_score if self.training_score is not None else 0.0
 			_testing = self.testing_score if self.testing_score is not None else 0.0
 			_text = f'Training Score = {_training:.1%}\nTesting Score = {_testing:.1%}\n'
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			plt.figure( figsize=(8, 6) )
 			sns.regplot( x=y, y=y_pred, scatter_kws={ 'alpha': 0.6 }, line_kws={ 'color': 'red' } )
 			plt.plot( [ y.min( ), y.max( ) ], [ y.min( ), y.max( ) ], 'k--',
@@ -4294,7 +4290,7 @@ class RandomForest( Classifier ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> RandomForest | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> RandomForest | None:
 		"""Train the classifier.
 		
 		Purpose:
@@ -4321,11 +4317,11 @@ class RandomForest( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'RandomForest'
-			exception.method = 'train( self, *args ) -> RandomForest | None'
+			exception.method = 'fit( self, *args ) -> RandomForest | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Generate classifier predictions.
 		
 		Purpose:
@@ -4350,7 +4346,7 @@ class RandomForest( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'RandomForest'
-			exception.method = 'project( self, *args ) -> np.ndarray'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -4462,7 +4458,7 @@ class RandomForest( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			self.confusion_matrix_values = confusion_matrix( y, y_pred )
 			ConfusionMatrixDisplay( self.confusion_matrix_values ).plot( values_format='d' )
 			plt.title( 'Confusion Matrix' )
@@ -4830,7 +4826,7 @@ class GradientBoost( Classifier ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> GradientBoost | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> GradientBoost | None:
 		"""Train the classifier.
 		
 		Purpose:
@@ -4857,11 +4853,11 @@ class GradientBoost( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'GradientBoost'
-			exception.method = 'train( self, *args ) -> GradientBoost | None'
+			exception.method = 'fit( self, *args ) -> GradientBoost | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Generate classifier predictions.
 		
 		Purpose:
@@ -4886,7 +4882,7 @@ class GradientBoost( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'GradientBoost'
-			exception.method = 'project( self, *args ) -> np.ndarray'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -4998,7 +4994,7 @@ class GradientBoost( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			self.confusion_matrix_values = confusion_matrix( y, y_pred )
 			ConfusionMatrixDisplay( self.confusion_matrix_values ).plot( values_format='d' )
 			plt.title( 'Confusion Matrix' )
@@ -5376,7 +5372,7 @@ class AdaptiveBoost( Classifier ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> AdaptiveBoost | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> AdaptiveBoost | None:
 		"""Train the classifier.
 		
 		Purpose:
@@ -5403,11 +5399,11 @@ class AdaptiveBoost( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'AdaptiveBoost'
-			exception.method = 'train( self, *args ) -> AdaptiveBoost | None'
+			exception.method = 'fit( self, *args ) -> AdaptiveBoost | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Generate classifier predictions.
 		
 		Purpose:
@@ -5432,7 +5428,7 @@ class AdaptiveBoost( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'AdaptiveBoost'
-			exception.method = 'project( self, *args ) -> np.ndarray'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -5544,7 +5540,7 @@ class AdaptiveBoost( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			self.confusion_matrix_values = confusion_matrix( y, y_pred )
 			ConfusionMatrixDisplay( self.confusion_matrix_values ).plot( values_format='d' )
 			plt.title( 'Confusion Matrix' )
@@ -5632,7 +5628,7 @@ class AdaptiveBoost( Classifier ):
 			_training = self.training_score if self.training_score is not None else 0.0
 			_testing = self.testing_score if self.testing_score is not None else 0.0
 			_text = f'Training Score = {_training:.1%}\nTesting Score = {_testing:.1%}\n'
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			plt.figure( figsize=(8, 6) )
 			sns.regplot( x=y, y=y_pred, scatter_kws={ 'alpha': 0.6 }, line_kws={ 'color': 'red' } )
 			plt.plot( [ y.min( ), y.max( ) ], [ y.min( ), y.max( ) ], 'k--',
@@ -5867,7 +5863,7 @@ class BaggingModel( Classifier ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> BaggingModel | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> BaggingModel | None:
 		"""Train the classifier.
 		
 		Purpose:
@@ -5894,11 +5890,11 @@ class BaggingModel( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'BaggingModel'
-			exception.method = 'train( self, *args ) -> BaggingModel | None'
+			exception.method = 'fit( self, *args ) -> BaggingModel | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Generate classifier predictions.
 		
 		Purpose:
@@ -5923,7 +5919,7 @@ class BaggingModel( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'BaggingModel'
-			exception.method = 'project( self, *args ) -> np.ndarray'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -6035,7 +6031,7 @@ class BaggingModel( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			self.confusion_matrix_values = confusion_matrix( y, y_pred )
 			ConfusionMatrixDisplay( self.confusion_matrix_values ).plot( values_format='d' )
 			plt.title( 'Confusion Matrix' )
@@ -6313,7 +6309,7 @@ class VotingModel( Classifier ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> VotingModel | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> VotingModel | None:
 		"""Train the classifier.
 		
 		Purpose:
@@ -6339,11 +6335,11 @@ class VotingModel( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'VotingModel'
-			exception.method = 'train( self, *args ) -> VotingModel | None'
+			exception.method = 'fit( self, *args ) -> VotingModel | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: np.ndarray = None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: np.ndarray = None ) -> np.ndarray:
 		"""Generate classifier predictions.
 		
 		Purpose:
@@ -6368,7 +6364,7 @@ class VotingModel( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'VotingModel'
-			exception.method = 'project( self, *args ) -> np.ndarray'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -6694,7 +6690,7 @@ class StackingModel( Classifier ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> StackingModel | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> StackingModel | None:
 		"""Train the classifier.
 		
 		Purpose:
@@ -6720,11 +6716,11 @@ class StackingModel( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'StackingModel'
-			exception.method = 'train( self, *args ) -> StackingModel | None'
+			exception.method = 'fit( self, *args ) -> StackingModel | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: np.ndarray = None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: np.ndarray = None ) -> np.ndarray:
 		"""Generate classifier predictions.
 		
 		Purpose:
@@ -6749,7 +6745,7 @@ class StackingModel( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'StackingModel'
-			exception.method = 'project( self, *args ) -> np.ndarray'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -7154,7 +7150,7 @@ class SupportVector( Classifier ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> SupportVector | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> SupportVector | None:
 		"""Train the classifier.
 		
 		Purpose:
@@ -7181,11 +7177,11 @@ class SupportVector( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'SupportVector'
-			exception.method = 'train( self, *args ) -> SupportVector | None'
+			exception.method = 'fit( self, *args ) -> SupportVector | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Generate classifier predictions.
 		
 		Purpose:
@@ -7210,7 +7206,7 @@ class SupportVector( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'SupportVector'
-			exception.method = 'project( self, *args ) -> np.ndarray'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -7350,7 +7346,7 @@ class SupportVector( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			self.confusion_matrix_values = confusion_matrix( y, y_pred )
 			ConfusionMatrixDisplay( self.confusion_matrix_values ).plot( values_format='d' )
 			plt.title( 'Confusion Matrix' )
@@ -7662,7 +7658,7 @@ class MultiLayerPerceptron( Classifier ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> MultiLayerPerceptron | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> MultiLayerPerceptron | None:
 		"""Train the classifier.
 		
 		Purpose:
@@ -7688,11 +7684,11 @@ class MultiLayerPerceptron( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'MultiLayerPerceptron'
-			exception.method = 'train( self, *args ) -> MultiLayerPerceptron | None'
+			exception.method = 'fit( self, *args ) -> MultiLayerPerceptron | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: np.ndarray = None ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: np.ndarray = None ) -> np.ndarray:
 		"""Generate classifier predictions.
 		
 		Purpose:
@@ -7717,7 +7713,7 @@ class MultiLayerPerceptron( Classifier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'MultiLayerPerceptron'
-			exception.method = 'project( self, *args ) -> np.ndarray'
+			exception.method = 'predict( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	

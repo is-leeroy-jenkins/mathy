@@ -101,7 +101,7 @@ class Scaler( ):
 		    None: This method initializes the object and does not return a value."""
 		self.transformed_data = None
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> object | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> object | None:
 		"""Fit a scaler.
 		
 		Purpose:
@@ -124,13 +124,13 @@ class Scaler( ):
 		           fails.
 		    NotImplementedError: Raised when the `train` operation cannot complete."""
 		try:
-			msg = 'Concrete scaler wrappers must implement train( self, X, y=None ).'
+			msg = 'Concrete scaler wrappers must implement fit( self, X, y=None ).'
 			raise NotImplementedError( msg )
 		except Exception as e:
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'Scaler'
-			exception.method = 'train( self, *args ) -> object | None'
+			exception.method = 'fit( self, *args ) -> object | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -166,7 +166,7 @@ class Scaler( ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform features.
 		
 		Purpose:
@@ -190,12 +190,12 @@ class Scaler( ):
 		    NotImplementedError: Raised when the `train_transform` operation cannot complete."""
 		try:
 			raise NotImplementedError(
-				'Concrete scaler wrappers must implement train_transform( self, X, y=None ).' )
+				'Concrete scaler wrappers must implement fit_transform( self, X, y=None ).' )
 		except Exception as e:
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'Scaler'
-			exception.method = ('train_transform( self, *args ) -> np.ndarray')
+			exception.method = ('fit_transform( self, *args ) -> np.ndarray')
 			Logger( ).write( exception )
 			raise exception
 	
@@ -271,7 +271,7 @@ class StandardScaler( Scaler ):
 		return [ 'scaler', 'transformed_data', 'train', 'transform', 'train_transform',
 			'inverse_transform' ]
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> StandardScaler | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> StandardScaler | None:
 		"""Fit StandardScaler.
 		
 		Purpose:
@@ -299,7 +299,7 @@ class StandardScaler( Scaler ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'StandardScaler'
-			exception.method = ('train( self, *args ) -> StandardScaler | None')
+			exception.method = ('fit( self, *args ) -> StandardScaler | None')
 			Logger( ).write( exception )
 			raise exception
 	
@@ -335,7 +335,7 @@ class StandardScaler( Scaler ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform with StandardScaler.
 		
 		Purpose:
@@ -363,7 +363,7 @@ class StandardScaler( Scaler ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'StandardScaler'
-			exception.method = ('train_transform( self, *args ) -> np.ndarray')
+			exception.method = ('fit_transform( self, *args ) -> np.ndarray')
 			Logger( ).write( exception )
 			raise exception
 	
@@ -437,7 +437,7 @@ class MinMaxScaler( Scaler ):
 		return [ 'scaler', 'transformed_data', 'train', 'transform', 'train_transform',
 			'inverse_transform' ]
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> MinMaxScaler | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> MinMaxScaler | None:
 		"""Fit MinMaxScaler.
 		
 		Purpose:
@@ -465,7 +465,7 @@ class MinMaxScaler( Scaler ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'MinMaxScaler'
-			exception.method = ('train( self, *args ) -> MinMaxScaler | None')
+			exception.method = ('fit( self, *args ) -> MinMaxScaler | None')
 			Logger( ).write( exception )
 			raise exception
 	
@@ -501,7 +501,7 @@ class MinMaxScaler( Scaler ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform with MinMaxScaler.
 		
 		Purpose:
@@ -526,7 +526,7 @@ class MinMaxScaler( Scaler ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'MinMaxScaler'
-			exception.method = ('train_transform( self, *args ) -> np.ndarray')
+			exception.method = ('fit_transform( self, *args ) -> np.ndarray')
 			Logger( ).write( exception )
 			raise exception
 	
@@ -601,7 +601,7 @@ class RobustScaler( Scaler ):
 		return [ 'scaler', 'transformed_data', 'train', 'transform', 'train_transform',
 			'inverse_transform' ]
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> RobustScaler | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> RobustScaler | None:
 		"""Fit RobustScaler.
 		
 		Purpose:
@@ -629,7 +629,7 @@ class RobustScaler( Scaler ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'RobustScaler'
-			exception.method = ('train( self, *args ) -> RobustScaler | None')
+			exception.method = ('fit( self, *args ) -> RobustScaler | None')
 			Logger( ).write( exception )
 			raise exception
 	
@@ -665,7 +665,7 @@ class RobustScaler( Scaler ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform with RobustScaler.
 		
 		Purpose:
@@ -693,7 +693,7 @@ class RobustScaler( Scaler ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'RobustScaler'
-			exception.method = ('train_transform( self, *args ) -> np.ndarray')
+			exception.method = ('fit_transform( self, *args ) -> np.ndarray')
 			Logger( ).write( exception )
 			raise exception
 	
@@ -774,7 +774,7 @@ class NormalScaler( Scaler ):
 		return [ 'scaler', 'transformed_data', 'norm', 'train', 'transform', 'train_transform',
 			'inverse_transform' ]
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> NormalScaler | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> NormalScaler | None:
 		"""Fit NormalScaler.
 		
 		Purpose:
@@ -802,7 +802,7 @@ class NormalScaler( Scaler ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'Normalizer'
-			exception.method = ('train( self, *args ) -> NormalScaler | None')
+			exception.method = ('fit( self, *args ) -> NormalScaler | None')
 			Logger( ).write( exception )
 			raise exception
 	
@@ -838,7 +838,7 @@ class NormalScaler( Scaler ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform with NormalScaler.
 		
 		Purpose:
@@ -866,7 +866,7 @@ class NormalScaler( Scaler ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'Normalizer'
-			exception.method = ('train_transform( self, *args ) -> np.ndarray')
+			exception.method = ('fit_transform( self, *args ) -> np.ndarray')
 			Logger( ).write( exception )
 			raise exception
 	
@@ -941,7 +941,7 @@ class MaxAbsScaler( Scaler ):
 		return [ 'scaler', 'transformed_data', 'train', 'transform', 'train_transform',
 			'inverse_transform' ]
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> MaxAbsScaler | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> MaxAbsScaler | None:
 		"""Fit MaxAbsScaler.
 		
 		Purpose:
@@ -969,7 +969,7 @@ class MaxAbsScaler( Scaler ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'MaxAbsScaler'
-			exception.method = 'train( self, *args ) -> MaxAbsScaler | None'
+			exception.method = 'fit( self, *args ) -> MaxAbsScaler | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1005,7 +1005,7 @@ class MaxAbsScaler( Scaler ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform with MaxAbsScaler.
 		
 		Purpose:
@@ -1014,10 +1014,9 @@ class MaxAbsScaler( Scaler ):
 		    class/object.
 		
 		Args:
-		    X (np.ndarray): Feature matrix supplied to the underlying preprocessing
-		                    estimator.
+		    X (np.ndarray): Feature matrix supplied to the underlying preprocessing estimator.
 		    y (Optional[np.ndarray]): Optional target array accepted for estimator API
-		                              compatibility and ignored by scaler implementations.
+		        compatibility and ignored by scaler implementations.
 		
 		Returns:
 		    np.ndarray: Transformed feature matrix produced after fitting the scaler.
@@ -1033,7 +1032,7 @@ class MaxAbsScaler( Scaler ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'MaxAbsScaler'
-			exception.method = 'train_transform( self, *args ) -> np.ndarray'
+			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	

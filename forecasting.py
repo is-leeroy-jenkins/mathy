@@ -684,7 +684,7 @@ class LaggingSeries( TimeSeries ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, series: np.ndarray ) -> LaggingSeries | None:
+	def fit( self, series: np.ndarray ) -> LaggingSeries | None:
 		"""Fit LaggingSeries model.
 		
 		Purpose:
@@ -711,11 +711,11 @@ class LaggingSeries( TimeSeries ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'LaggingSeries'
-			exception.method = 'train( self, series: np.ndarray ) -> LaggingSeries | None'
+			exception.method = 'fit( self, series: np.ndarray ) -> LaggingSeries | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, n_steps: int=1 ) -> np.ndarray:
+	def predict( self, n_steps: int=1 ) -> np.ndarray:
 		"""Project future observations.
 		
 		Purpose:
@@ -754,7 +754,7 @@ class LaggingSeries( TimeSeries ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'LaggingSeries'
-			exception.method = 'project( self, n_steps: int=1 ) -> np.ndarray'
+			exception.method = 'predict( self, n_steps: int=1 ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1024,7 +1024,7 @@ class LagBoostingSeries( TimeSeries ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, series: np.ndarray ) -> LagBoostingSeries | None:
+	def fit( self, series: np.ndarray ) -> LagBoostingSeries | None:
 		"""Fit LagBoostingSeries model.
 		
 		Purpose:
@@ -1057,11 +1057,11 @@ class LagBoostingSeries( TimeSeries ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'LagBoostingSeries'
-			exception.method = 'train( self, series: np.ndarray ) -> LagBoostingSeries | None'
+			exception.method = 'fit( self, series: np.ndarray ) -> LagBoostingSeries | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, n_steps: int = 1 ) -> np.ndarray | None:
+	def predict( self, n_steps: int = 1 ) -> np.ndarray | None:
 		"""Project future observations.
 		
 		Purpose:
@@ -1099,7 +1099,7 @@ class LagBoostingSeries( TimeSeries ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'LagBoostingSeries'
-			exception.method = 'project( self, n_steps: int=1 ) -> np.ndarray | None'
+			exception.method = 'predict( self, n_steps: int=1 ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1310,7 +1310,7 @@ class LagQuantileSeries( TimeSeries ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, series: np.ndarray ) -> LagQuantileSeries | None:
+	def fit( self, series: np.ndarray ) -> LagQuantileSeries | None:
 		"""Fit LagQuantileSeries model.
 		
 		Purpose:
@@ -1346,11 +1346,11 @@ class LagQuantileSeries( TimeSeries ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'LagQuantileSeries'
-			exception.method = 'train( self, series: np.ndarray ) -> LagQuantileSeries | None'
+			exception.method = 'fit( self, series: np.ndarray ) -> LagQuantileSeries | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, n_steps: int = 1 ) -> np.ndarray | None:
+	def predict( self, n_steps: int = 1 ) -> np.ndarray | None:
 		"""Project future observations.
 		
 		Purpose:
@@ -1389,7 +1389,7 @@ class LagQuantileSeries( TimeSeries ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'LagQuantileSeries'
-			exception.method = 'project( self, n_steps: int=1 ) -> np.ndarray | None'
+			exception.method = 'predict( self, n_steps: int=1 ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1505,7 +1505,7 @@ class ARIMA( TimeSeries ):
 		self.prediction = None
 		self.train_data = None
 	
-	def train( self, series: np.ndarray ) -> ARIMA | None:
+	def fit( self, series: np.ndarray ) -> ARIMA | None:
 		"""Fit ARIMA model.
 		
 		Purpose:
@@ -1537,11 +1537,11 @@ class ARIMA( TimeSeries ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'ARIMA'
-			exception.method = 'train( self, series: np.ndarray ) -> ARIMA | None'
+			exception.method = 'fit( self, series: np.ndarray ) -> ARIMA | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, n_steps: int=1 ) -> np.ndarray:
+	def predict( self, n_steps: int=1 ) -> np.ndarray:
 		"""Project future observations.
 		
 		Purpose:
@@ -1569,7 +1569,7 @@ class ARIMA( TimeSeries ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'ARIMA'
-			exception.method = 'project( self, n_steps: int=1 ) -> np.ndarray'
+			exception.method = 'predict( self, n_steps: int=1 ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1695,7 +1695,7 @@ class SARIMA( TimeSeries ):
 		self.training_data = None
 		self.prediction = None
 	
-	def train( self, series: np.ndarray ) -> SARIMA | None:
+	def fit( self, series: np.ndarray ) -> SARIMA | None:
 		"""Fit SARIMA model.
 		
 		Purpose:
@@ -1732,11 +1732,11 @@ class SARIMA( TimeSeries ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'SARIMA'
-			exception.method = 'train( self, series: np.ndarray ) -> SARIMA | None'
+			exception.method = 'fit( self, series: np.ndarray ) -> SARIMA | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, n_steps: int = 1 ) -> np.ndarray:
+	def predict( self, n_steps: int = 1 ) -> np.ndarray:
 		"""Project future observations.
 		
 		Purpose:
@@ -1766,7 +1766,7 @@ class SARIMA( TimeSeries ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'SARIMA'
-			exception.method = 'project( self, n_steps: int=1 ) -> np.ndarray'
+			exception.method = 'predict( self, n_steps: int=1 ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	

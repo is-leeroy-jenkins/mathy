@@ -6,8 +6,16 @@
   <component name="ChangeListManager">
     <list default="true" id="36bfb57a-5abe-4c37-b940-845fabab367c" name="Changes" comment="update">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/app.py" beforeDir="false" afterPath="$PROJECT_DIR$/app.py" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/classifications.py" beforeDir="false" afterPath="$PROJECT_DIR$/classifications.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/clusters.py" beforeDir="false" afterPath="$PROJECT_DIR$/clusters.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/encoders.py" beforeDir="false" afterPath="$PROJECT_DIR$/encoders.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/features.py" beforeDir="false" afterPath="$PROJECT_DIR$/features.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/forecasting.py" beforeDir="false" afterPath="$PROJECT_DIR$/forecasting.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/imputers.py" beforeDir="false" afterPath="$PROJECT_DIR$/imputers.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/outliers.py" beforeDir="false" afterPath="$PROJECT_DIR$/outliers.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/regressions.py" beforeDir="false" afterPath="$PROJECT_DIR$/regressions.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/scalers.py" beforeDir="false" afterPath="$PROJECT_DIR$/scalers.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/transformers.py" beforeDir="false" afterPath="$PROJECT_DIR$/transformers.py" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -38,8 +46,7 @@
             <option value="$PROJECT_DIR$/app.py" />
             <option value="$PROJECT_DIR$/classifications.py" />
             <option value="$PROJECT_DIR$/regressions.py" />
-            <option value="$PROJECT_DIR$/app.py" />
-            <option value="$PROJECT_DIR$/classifications.py" />
+            <option value="$PROJECT_DIR$/regressions.py" />
           </set>
         </option>
       </LargeFiles>
@@ -84,19 +91,19 @@
       <entry key="MS500" value="1.0" />
       <entry key="S2" value="1.0" />
       <entry key="S5" value="1.0" />
-      <entry key="S10" value="1.0000000000000007" />
-      <entry key="S30" value="1.0000178531914825" />
-      <entry key="S60" value="1.0073557424559945" />
-      <entry key="M2" value="1.1559844812591507" />
-      <entry key="M5" value="2.046328432323199" />
-      <entry key="M10" value="3.025897829075262" />
-      <entry key="M15" value="3.535495207489621" />
-      <entry key="M30" value="4.180683896905565" />
-      <entry key="H1" value="4.572686317668451" />
-      <entry key="H2" value="5.723089290821346" />
-      <entry key="H4" value="16.446734613156952" />
-      <entry key="D1" value="105.57868121499216" />
-      <entry key="W1" value="153.04672869812507" />
+      <entry key="S10" value="1.0000000000000024" />
+      <entry key="S30" value="1.0000134425528326" />
+      <entry key="S60" value="1.003666487685327" />
+      <entry key="M2" value="1.060831905313613" />
+      <entry key="M5" value="1.3644557550662342" />
+      <entry key="M10" value="1.8424298854394627" />
+      <entry key="M15" value="2.416121146931121" />
+      <entry key="M30" value="4.518811437478701" />
+      <entry key="H1" value="7.671765652742021" />
+      <entry key="H2" value="11.159993454994682" />
+      <entry key="H4" value="21.762965766265477" />
+      <entry key="D1" value="111.43568226785172" />
+      <entry key="W1" value="162.19098305622396" />
     </decayedCancelled>
     <decayedSelected>
       <entry key="MS100" value="0.0" />
@@ -106,35 +113,35 @@
       <entry key="S10" value="0.0" />
       <entry key="S30" value="0.0" />
       <entry key="S60" value="0.0" />
-      <entry key="M2" value="1.0530154329590547E-218" />
-      <entry key="M5" value="9.724589754575414E-88" />
-      <entry key="M10" value="4.4071906999887334E-44" />
-      <entry key="M15" value="1.5717627062096152E-29" />
-      <entry key="M30" value="5.606300270537927E-15" />
-      <entry key="H1" value="1.0588760875947311E-7" />
-      <entry key="H2" value="4.6018828600196267E-4" />
-      <entry key="H4" value="0.03033767366792633" />
-      <entry key="D1" value="0.9950738328597175" />
-      <entry key="W1" value="1.8101698372132942" />
+      <entry key="M2" value="1.8224304016061448E-230" />
+      <entry key="M5" value="1.9193659021794995E-92" />
+      <entry key="M10" value="1.957965729401658E-46" />
+      <entry key="M15" value="4.2476540845458215E-31" />
+      <entry key="M30" value="9.216317669375639E-16" />
+      <entry key="H1" value="4.293245084334882E-8" />
+      <entry key="H2" value="2.9302577945689E-4" />
+      <entry key="H4" value="0.024208473798171364" />
+      <entry key="D1" value="0.9583397343159381" />
+      <entry key="W1" value="1.8004689524268347" />
     </decayedSelected>
     <decayedShown>
-      <entry key="MS100" value="3.840273452145317E-11" />
-      <entry key="MS500" value="0.008257953441885782" />
-      <entry key="S2" value="0.30145195692269006" />
-      <entry key="S5" value="0.6189951454187228" />
-      <entry key="S10" value="0.7867624453535664" />
-      <entry key="S30" value="0.9231855080236837" />
-      <entry key="S60" value="0.9678621652888739" />
-      <entry key="M2" value="1.132436602647404" />
-      <entry key="M5" value="2.0263747584696885" />
-      <entry key="M10" value="3.0093263983610345" />
-      <entry key="M15" value="3.5220241905583785" />
-      <entry key="M30" value="4.172363464036231" />
-      <entry key="H1" value="4.568040818062464" />
-      <entry key="H2" value="5.721039371770392" />
-      <entry key="H4" value="16.475487074510855" />
-      <entry key="D1" value="106.57304323102537" />
-      <entry key="W1" value="154.85676056121702" />
+      <entry key="MS100" value="0.024180703024099838" />
+      <entry key="MS500" value="0.475000191437443" />
+      <entry key="S2" value="0.830182254982492" />
+      <entry key="S5" value="0.928259448456817" />
+      <entry key="S10" value="0.9634622195274809" />
+      <entry key="S30" value="0.9876807130891982" />
+      <entry key="S60" value="0.9971911116142668" />
+      <entry key="M2" value="1.0552785956314608" />
+      <entry key="M5" value="1.3576319390510188" />
+      <entry key="M10" value="1.8363723401647245" />
+      <entry key="M15" value="2.4106771013024115" />
+      <entry key="M30" value="4.51383950252732" />
+      <entry key="H1" value="7.667516543543687" />
+      <entry key="H2" value="11.157277688475137" />
+      <entry key="H4" value="21.78512989115849" />
+      <entry key="D1" value="112.39319435340532" />
+      <entry key="W1" value="163.99129414502556" />
     </decayedShown>
   </component>
   <component name="ProblemsViewState">
@@ -174,10 +181,18 @@
     "node.js.selected.package.tslint": "(autodetect)",
     "nodejs_package_manager_path": "npm",
     "python.packages.toolwindow.project.migrated.to.right.top.v2": "true",
-    "settings.editor.selected.configurable": "configurable.group.tools",
+    "settings.editor.selected.configurable": "preferences.sourceCode.Python",
     "vue.rearranger.settings.migration": "true"
   }
 }]]></component>
+  <component name="PyConsoleOptionsProvider">
+    <option name="myPythonConsoleState">
+      <console-settings module-name="mathy-py" is-module-sdk="true">
+        <option name="myUseModuleSdk" value="true" />
+        <option name="myModuleName" value="mathy-py" />
+      </console-settings>
+    </option>
+  </component>
   <component name="RecentsManager">
     <key name="CopyFile.RECENT_KEYS">
       <recent name="C:\Users\terry\source\repos\mathy\palantir" />
@@ -282,15 +297,8 @@
       <workItem from="1795650124987" duration="13403000" />
       <workItem from="1795693605869" duration="224000" />
       <workItem from="1795695706290" duration="7966000" />
-      <workItem from="1796516500000" duration="3204000" />
-    </task>
-    <task id="LOCAL-00186" summary="update">
-      <option name="closed" value="true" />
-      <created>1787441188842</created>
-      <option name="number" value="00186" />
-      <option name="presentableId" value="LOCAL-00186" />
-      <option name="project" value="LOCAL" />
-      <updated>1787441188850</updated>
+      <workItem from="1796516500000" duration="3659000" />
+      <workItem from="1796566473987" duration="5814000" />
     </task>
     <task id="LOCAL-00187" summary="update">
       <option name="closed" value="true" />
@@ -676,7 +684,15 @@
       <option name="project" value="LOCAL" />
       <updated>1795703896248</updated>
     </task>
-    <option name="localTasksCounter" value="235" />
+    <task id="LOCAL-00235" summary="update">
+      <option name="closed" value="true" />
+      <created>1796564109711</created>
+      <option name="number" value="00235" />
+      <option name="presentableId" value="LOCAL-00235" />
+      <option name="project" value="LOCAL" />
+      <updated>1796564109711</updated>
+    </task>
+    <option name="localTasksCounter" value="236" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">

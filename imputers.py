@@ -103,7 +103,7 @@ class Imputer( ):
 		    None: This method initializes the object and does not return a value."""
 		self.transformed_data = None
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> object | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> object | None:
 		"""Fit an imputer.
 		
 		Purpose:
@@ -142,7 +142,7 @@ class Imputer( ):
 		    NotImplementedError: Raised when the base method is called directly."""
 		raise NotImplementedError( )
 	
-	def train_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform missing values.
 		
 		Purpose:
@@ -234,7 +234,7 @@ class MeanImputer( Imputer ):
 		return [ 'imputer', 'transformed_data', 'strategy', 'add_indicator', 'train', 'transform',
 			'train_transform', 'inverse_transform' ]
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> MeanImputer | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> MeanImputer | None:
 		"""Fit's the data.
 		
 		Purpose:
@@ -259,7 +259,7 @@ class MeanImputer( Imputer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'MeanImputer'
-			exception.method = 'train( self, *args ) -> MeanImputer | None'
+			exception.method = 'fit( self, *args ) -> MeanImputer | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -292,7 +292,7 @@ class MeanImputer( Imputer ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform the data.
 		
 		Purpose:
@@ -317,7 +317,7 @@ class MeanImputer( Imputer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'MeanImputer'
-			exception.method = 'train_transform( self, *args ) -> np.ndarray'
+			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -368,7 +368,7 @@ class NearestImputer( Imputer ):
 		return [ 'imputer', 'transformed_data', 'n_neighbors', 'train', 'transform',
 			'train_transform' ]
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> NearestImputer | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> NearestImputer | None:
 		"""Fits the data.
 		
 		Purpose:
@@ -393,7 +393,7 @@ class NearestImputer( Imputer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'NearestImputer'
-			exception.method = 'train( self, *args ) -> NearestImputer | None'
+			exception.method = 'fit( self, *args ) -> NearestImputer | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -425,7 +425,7 @@ class NearestImputer( Imputer ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transforms the data.
 		
 		Purpose:
@@ -450,7 +450,7 @@ class NearestImputer( Imputer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'NearestImputer'
-			exception.method = 'train_transform( self, *args ) -> np.ndarray'
+			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 
@@ -506,7 +506,7 @@ class IterativeImputer( Imputer ):
 		return [ 'imputer', 'transformed_data', 'max_iter', 'random_state', 'train', 'transform',
 			'train_transform' ]
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> IterativeImputer | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> IterativeImputer | None:
 		"""Fit IterativeImputer.
 		
 		Purpose:
@@ -531,7 +531,7 @@ class IterativeImputer( Imputer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'IterativeImputer'
-			exception.method = 'train( self, *args ) -> IterativeImputer | None'
+			exception.method = 'fit( self, *args ) -> IterativeImputer | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -564,7 +564,7 @@ class IterativeImputer( Imputer ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform with IterativeImputer.
 		
 		Purpose:
@@ -589,7 +589,7 @@ class IterativeImputer( Imputer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'IterativeImputer'
-			exception.method = 'train_transform( self, *args ) -> np.ndarray'
+			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 
@@ -657,7 +657,7 @@ class SimpleImputer( Imputer ):
 		return [ 'imputer', 'transformed_data', 'strategy', 'fill_value', 'add_indicator',
 			'keep_empty_features', 'train', 'transform', 'train_transform', 'inverse_transform' ]
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> SimpleImputer | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> SimpleImputer | None:
 		"""Fits the data.
 		
 		Purpose:
@@ -682,7 +682,7 @@ class SimpleImputer( Imputer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'SimpleImputer'
-			exception.method = 'train( self, *args ) -> SimpleImputer | None'
+			exception.method = 'fit( self, *args ) -> SimpleImputer | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -715,7 +715,7 @@ class SimpleImputer( Imputer ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform with SimpleImputer.
 		
 		Purpose:
@@ -740,7 +740,7 @@ class SimpleImputer( Imputer ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'SimpleImputer'
-			exception.method = 'train_transform( self, *args ) -> np.ndarray'
+			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	

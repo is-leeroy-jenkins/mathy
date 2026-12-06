@@ -64,8 +64,8 @@ from sklearn.gaussian_process.kernels import RBF, ConstantKernel as C
 from sklearn.preprocessing import Binarizer
 import sklearn.neural_network as skm
 from sklearn.metrics import (r2_score, mean_squared_error, mean_absolute_error,
-                             root_mean_squared_error, explained_variance_score,
-                             median_absolute_error, max_error, accuracy_score, )
+	root_mean_squared_error, explained_variance_score, median_absolute_error, max_error,
+	accuracy_score, )
 
 def throw_if( name: str, value: object ) -> None:
 	"""Validate a required clustering argument.
@@ -200,7 +200,7 @@ class Regression( ):
 		    NotImplementedError: Raised when the abstract interface method is called directly."""
 		raise NotImplementedError
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -460,7 +460,7 @@ class LeastSquares( Regression ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> LeastSquares | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> LeastSquares | None:
 		"""Train.
 		
 		Purpose:
@@ -492,11 +492,11 @@ class LeastSquares( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'LeastSquares'
-			exception.method = 'train( self, *args ) -> LeastSquares | None'
+			exception.method = 'fit( self, *args ) -> LeastSquares | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -520,7 +520,7 @@ class LeastSquares( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'LeastSquares'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -544,7 +544,7 @@ class LeastSquares( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.r2_score = r2_score( y, self.prediction )
 			df_metrics = pd.DataFrame( { 'Metric': [ 'Training Score', 'Testing Score', 'R-Squared Score' ],
 					'Value': [ self.training_score if self.training_score is not None else np.nan,
@@ -579,7 +579,7 @@ class LeastSquares( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.mean_absolute_error = mean_absolute_error( y, self.prediction )
 			self.mean_squared_error = mean_squared_error( y, self.prediction )
 			self.root_mean_squared_error = root_mean_squared_error( y, self.prediction )
@@ -624,7 +624,7 @@ class LeastSquares( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			_training = self.training_score if self.training_score is not None else 0.0
 			_testing = self.testing_score if self.testing_score is not None else 0.0
 			_text = (f'Training Score = {_training:.1%}\n'
@@ -872,7 +872,7 @@ class Ridge( Regression ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> Ridge | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> Ridge | None:
 		"""Train.
 		
 		Purpose:
@@ -904,11 +904,11 @@ class Ridge( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'Ridge'
-			exception.method = 'train( self, *args ) -> Ridge | None'
+			exception.method = 'fit( self, *args ) -> Ridge | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -933,7 +933,7 @@ class Ridge( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'Ridge'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -957,7 +957,7 @@ class Ridge( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.r2_score = r2_score( y, self.prediction )
 			df_metrics = pd.DataFrame( { 'Metric': [ 'Training Score', 'Testing Score', 'R-Squared Score' ],
 					'Value': [ self.training_score if self.training_score is not None else np.nan,
@@ -992,7 +992,7 @@ class Ridge( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.mean_absolute_error = mean_absolute_error( y, self.prediction )
 			self.mean_squared_error = mean_squared_error( y, self.prediction )
 			self.root_mean_squared_error = root_mean_squared_error( y, self.prediction )
@@ -1038,7 +1038,7 @@ class Ridge( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			_training = self.training_score if self.training_score is not None else 0.0
 			_testing = self.testing_score if self.testing_score is not None else 0.0
 			_text = (f'Training Score = {_training:.1%}\n'
@@ -1281,7 +1281,7 @@ class Lasso( Regression ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> Lasso | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> Lasso | None:
 		"""Train.
 		
 		Purpose:
@@ -1313,11 +1313,11 @@ class Lasso( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'Lasso'
-			exception.method = 'train( self, *args ) -> Lasso | None'
+			exception.method = 'fit( self, *args ) -> Lasso | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -1341,7 +1341,7 @@ class Lasso( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'Lasso'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1365,7 +1365,7 @@ class Lasso( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.r2_score = r2_score( y, self.prediction )
 			df_metrics = pd.DataFrame( { 'Metric': [ 'Training Score', 'Testing Score', 'R-Squared Score' ],
 					'Value': [ self.training_score if self.training_score is not None else np.nan,
@@ -1400,7 +1400,7 @@ class Lasso( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.mean_absolute_error = mean_absolute_error( y, self.prediction )
 			self.mean_squared_error = mean_squared_error( y, self.prediction )
 			self.root_mean_squared_error = root_mean_squared_error( y, self.prediction )
@@ -1449,7 +1449,7 @@ class Lasso( Regression ):
 			_training = self.training_score if self.training_score is not None else 0.0
 			_testing = self.testing_score if self.testing_score is not None else 0.0
 			_text = f'Training Score = {_training:.1%}\nTesting Score = {_testing:.1%}\n'
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			plt.figure( figsize=(8, 6) )
 			sns.regplot( x=y, y=y_pred, scatter_kws={ 'alpha': 0.6 }, line_kws={ 'color': 'red' } )
 			plt.plot( [ y.min( ), y.max( ) ], [ y.min( ), y.max( ) ], 'k--',
@@ -1708,7 +1708,7 @@ class ElasticNet( Regression ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> ElasticNet | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> ElasticNet | None:
 		"""Train.
 		
 		Purpose:
@@ -1740,11 +1740,11 @@ class ElasticNet( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'ElasticNet'
-			exception.method = 'train( self, *args ) -> ElasticNet | None'
+			exception.method = 'fit( self, *args ) -> ElasticNet | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -1768,7 +1768,7 @@ class ElasticNet( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'ElasticNet'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1792,7 +1792,7 @@ class ElasticNet( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.r2_score = r2_score( y, self.prediction )
 			df_metrics = pd.DataFrame( { 'Metric': [ 'Training Score', 'Testing Score', 'R-Squared Score' ],
 					'Value': [ self.training_score if self.training_score is not None else np.nan,
@@ -1827,7 +1827,7 @@ class ElasticNet( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.mean_absolute_error = mean_absolute_error( y, self.prediction )
 			self.mean_squared_error = mean_squared_error( y, self.prediction )
 			self.root_mean_squared_error = root_mean_squared_error( y, self.prediction )
@@ -1876,7 +1876,7 @@ class ElasticNet( Regression ):
 			_training = self.training_score if self.training_score is not None else 0.0
 			_testing = self.testing_score if self.testing_score is not None else 0.0
 			_text = f'Training Score = {_training:.1%}\nTesting Score = {_testing:.1%}\n'
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			plt.figure( figsize=(8, 6) )
 			sns.regplot( x=y, y=y_pred, scatter_kws={ 'alpha': 0.6 }, line_kws={ 'color': 'red' } )
 			plt.plot( [ y.min( ), y.max( ) ], [ y.min( ), y.max( ) ], 'k--',
@@ -2023,7 +2023,7 @@ class LeastAngle( Regression ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> LeastAngle | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> LeastAngle | None:
 		"""Train.
 		
 		Purpose:
@@ -2048,11 +2048,11 @@ class LeastAngle( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'LeastAngle'
-			exception.method = 'train( self, *args ) -> LeastAngle | None'
+			exception.method = 'fit( self, *args ) -> LeastAngle | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -2076,7 +2076,7 @@ class LeastAngle( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'LeastAngle'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -2100,7 +2100,7 @@ class LeastAngle( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			X_training, X_testing, y_training, y_testing = split( X, y, test_size=0.2 )
 			self.training_score = self.model.score( X_training, y_training )
 			self.testing_score = self.model.score( X_testing, y_testing )
@@ -2140,7 +2140,7 @@ class LeastAngle( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.mean_absolute_error = mean_absolute_error( y, self.prediction )
 			self.mean_squared_error = mean_squared_error( y, self.prediction )
 			self.root_mean_squared_error = root_mean_squared_error( y, self.prediction )
@@ -2446,7 +2446,7 @@ class BayesianRidge( Regression ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> BayesianRidge | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> BayesianRidge | None:
 		"""Train.
 		
 		Purpose:
@@ -2478,11 +2478,11 @@ class BayesianRidge( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'BayesianRidge'
-			exception.method = 'train( self, *args ) -> BayesianRidge | None'
+			exception.method = 'fit( self, *args ) -> BayesianRidge | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -2506,7 +2506,7 @@ class BayesianRidge( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'BayesianRidge'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -2530,7 +2530,7 @@ class BayesianRidge( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.r2_score = r2_score( y, self.prediction )
 			df_metrics = pd.DataFrame( { 'Metric': [ 'Training Score', 'Testing Score', 'R-Squared Score' ],
 					'Value': [ self.training_score if self.training_score is not None else np.nan,
@@ -2565,7 +2565,7 @@ class BayesianRidge( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.mean_absolute_error = mean_absolute_error( y, self.prediction )
 			self.mean_squared_error = mean_squared_error( y, self.prediction )
 			self.root_mean_squared_error = root_mean_squared_error( y, self.prediction )
@@ -2614,7 +2614,7 @@ class BayesianRidge( Regression ):
 			_training = self.training_score if self.training_score is not None else 0.0
 			_testing = self.testing_score if self.testing_score is not None else 0.0
 			_text = f'Training Score = {_training:.1%}\nTesting Score = {_testing:.1%}\n'
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			plt.figure( figsize=(8, 6) )
 			sns.regplot( x=y, y=y_pred, scatter_kws={ 'alpha': 0.6 }, line_kws={ 'color': 'red' } )
 			plt.plot( [ y.min( ), y.max( ) ], [ y.min( ), y.max( ) ], 'k--',
@@ -2928,7 +2928,7 @@ class GradientDescent( Regression ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> GradientDescent | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> GradientDescent | None:
 		"""Train.
 		
 		Purpose:
@@ -2960,11 +2960,11 @@ class GradientDescent( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'GradientDescent'
-			exception.method = 'train( self, *args ) -> GradientDescent | None'
+			exception.method = 'fit( self, *args ) -> GradientDescent | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -2988,7 +2988,7 @@ class GradientDescent( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'GradientDescent'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -3012,7 +3012,7 @@ class GradientDescent( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.r2_score = r2_score( y, self.prediction )
 			df_metrics = pd.DataFrame( { 'Metric': [ 'Training Score', 'Testing Score', 'R-Squared Score' ],
 					'Value': [ self.training_score if self.training_score is not None else np.nan,
@@ -3047,7 +3047,7 @@ class GradientDescent( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.mean_absolute_error = mean_absolute_error( y, self.prediction )
 			self.mean_squared_error = mean_squared_error( y, self.prediction )
 			self.root_mean_squared_error = root_mean_squared_error( y, self.prediction )
@@ -3096,7 +3096,7 @@ class GradientDescent( Regression ):
 			_training = self.training_score if self.training_score is not None else 0.0
 			_testing = self.testing_score if self.testing_score is not None else 0.0
 			_text = f'Training Score = {_training:.1%}\nTesting Score = {_testing:.1%}\n'
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			plt.figure( figsize=(8, 6) )
 			sns.regplot( x=y, y=y_pred, scatter_kws={ 'alpha': 0.6 }, line_kws={ 'color': 'red' } )
 			plt.plot( [ y.min( ), y.max( ) ], [ y.min( ), y.max( ) ], 'k--',
@@ -3302,7 +3302,7 @@ class NearestNeighbor( Regression ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> NearestNeighbor | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> NearestNeighbor | None:
 		"""Train.
 		
 		Purpose:
@@ -3334,11 +3334,11 @@ class NearestNeighbor( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'NearestNeighbor'
-			exception.method = 'train( self, *args ) -> NearestNeighbor | None'
+			exception.method = 'fit( self, *args ) -> NearestNeighbor | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -3362,7 +3362,7 @@ class NearestNeighbor( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'NearestNeighbor'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -3386,7 +3386,7 @@ class NearestNeighbor( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.r2_score = r2_score( y, self.prediction )
 			df_metrics = pd.DataFrame( { 'Metric': [ 'Training Score', 'Testing Score', 'R-Squared Score' ],
 					'Value': [ self.training_score if self.training_score is not None else np.nan,
@@ -3421,7 +3421,7 @@ class NearestNeighbor( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.mean_absolute_error = mean_absolute_error( y, self.prediction )
 			self.mean_squared_error = mean_squared_error( y, self.prediction )
 			self.root_mean_squared_error = root_mean_squared_error( y, self.prediction )
@@ -3470,7 +3470,7 @@ class NearestNeighbor( Regression ):
 			_training = self.training_score if self.training_score is not None else 0.0
 			_testing = self.testing_score if self.testing_score is not None else 0.0
 			_text = f'Training Score = {_training:.1%}\nTesting Score = {_testing:.1%}\n'
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			plt.figure( figsize=(8, 6) )
 			sns.regplot( x=y, y=y_pred, scatter_kws={ 'alpha': 0.6 }, line_kws={ 'color': 'red' } )
 			plt.plot( [ y.min( ), y.max( ) ], [ y.min( ), y.max( ) ], 'k--',
@@ -3623,7 +3623,7 @@ class DecisionTree( Regression ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> DecisionTree | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> DecisionTree | None:
 		"""Train.
 		
 		Purpose:
@@ -3648,11 +3648,11 @@ class DecisionTree( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'DecisionTree'
-			exception.method = 'train( self, *args ) -> DecisionTree | None'
+			exception.method = 'fit( self, *args ) -> DecisionTree | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -3676,7 +3676,7 @@ class DecisionTree( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'DecisionTree'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -3700,7 +3700,7 @@ class DecisionTree( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			X_training, X_testing, y_training, y_testing = split( X, y, test_size=0.2 )
 			self.training_score = self.model.score( X_training, y_training )
 			self.testing_score = self.model.score( X_testing, y_testing )
@@ -3739,7 +3739,7 @@ class DecisionTree( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.mean_absolute_error = mean_absolute_error( y, self.prediction )
 			self.mean_squared_error = mean_squared_error( y, self.prediction )
 			self.root_mean_squared_error = root_mean_squared_error( y, self.prediction )
@@ -4049,7 +4049,7 @@ class ExtraTreesModel( Regression ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> ExtraTreesModel | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> ExtraTreesModel | None:
 		"""Train.
 		
 		Purpose:
@@ -4081,11 +4081,11 @@ class ExtraTreesModel( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'ExtraTreesModel'
-			exception.method = 'train( self, *args ) -> ExtraTreesModel | None'
+			exception.method = 'fit( self, *args ) -> ExtraTreesModel | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -4109,7 +4109,7 @@ class ExtraTreesModel( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'ExtraTreesModel'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -4133,7 +4133,7 @@ class ExtraTreesModel( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.r2_score = r2_score( y, self.prediction )
 			df_metrics = pd.DataFrame( { 'Metric': [ 'Training Score', 'Testing Score', 'R-Squared Score' ],
 					'Value': [ self.training_score if self.training_score is not None else np.nan,
@@ -4168,7 +4168,7 @@ class ExtraTreesModel( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.mean_absolute_error = mean_absolute_error( y, self.prediction )
 			self.mean_squared_error = mean_squared_error( y, self.prediction )
 			self.root_mean_squared_error = root_mean_squared_error( y, self.prediction )
@@ -4217,7 +4217,7 @@ class ExtraTreesModel( Regression ):
 			_training = self.training_score if self.training_score is not None else 0.0
 			_testing = self.testing_score if self.testing_score is not None else 0.0
 			_text = f'Training Score = {_training:.1%}\nTesting Score = {_testing:.1%}\n'
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			plt.figure( figsize=(8, 6) )
 			sns.regplot( x=y, y=y_pred, scatter_kws={ 'alpha': 0.6 }, line_kws={ 'color': 'red' } )
 			plt.plot( [ y.min( ), y.max( ) ], [ y.min( ), y.max( ) ], 'k--',
@@ -4485,7 +4485,7 @@ class RandomForest( Regression ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> RandomForest | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> RandomForest | None:
 		"""Train.
 		
 		Purpose:
@@ -4518,11 +4518,11 @@ class RandomForest( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'RandomForest'
-			exception.method = 'train( self, *args ) -> RandomForest | None'
+			exception.method = 'fit( self, *args ) -> RandomForest | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -4546,7 +4546,7 @@ class RandomForest( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'RandomForest'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -4570,7 +4570,7 @@ class RandomForest( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.r2_score = r2_score( y, self.prediction )
 			df_metrics = pd.DataFrame( { 'Metric': [ 'Training Score', 'Testing Score', 'R-Squared Score' ],
 					'Value': [ self.training_score if self.training_score is not None else np.nan,
@@ -4605,7 +4605,7 @@ class RandomForest( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.mean_absolute_error = mean_absolute_error( y, self.prediction )
 			self.mean_squared_error = mean_squared_error( y, self.prediction )
 			self.root_mean_squared_error = root_mean_squared_error( y, self.prediction )
@@ -4654,7 +4654,7 @@ class RandomForest( Regression ):
 			_training = self.training_score if self.training_score is not None else 0.0
 			_testing = self.testing_score if self.testing_score is not None else 0.0
 			_text = f'Training Score = {_training:.1%}\nTesting Score = {_testing:.1%}\n'
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			plt.figure( figsize=(8, 6) )
 			sns.regplot( x=y, y=y_pred, scatter_kws={ 'alpha': 0.6 }, line_kws={ 'color': 'red' } )
 			plt.plot( [ y.min( ), y.max( ) ], [ y.min( ), y.max( ) ], 'k--',
@@ -4935,7 +4935,7 @@ class GradientBoost( Regression ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> GradientBoost | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> GradientBoost | None:
 		"""Train.
 		
 		Purpose:
@@ -4967,11 +4967,11 @@ class GradientBoost( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'GradientBoost'
-			exception.method = 'train( self, *args ) -> GradientBoost | None'
+			exception.method = 'fit( self, *args ) -> GradientBoost | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -4995,7 +4995,7 @@ class GradientBoost( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'GradientBoost'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -5019,7 +5019,7 @@ class GradientBoost( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.r2_score = r2_score( y, self.prediction )
 			df_metrics = pd.DataFrame( { 'Metric': [ 'Training Score', 'Testing Score', 'R-Squared Score' ],
 					'Value': [ self.training_score if self.training_score is not None else np.nan,
@@ -5054,7 +5054,7 @@ class GradientBoost( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.mean_absolute_error = mean_absolute_error( y, self.prediction )
 			self.mean_squared_error = mean_squared_error( y, self.prediction )
 			self.root_mean_squared_error = root_mean_squared_error( y, self.prediction )
@@ -5103,7 +5103,7 @@ class GradientBoost( Regression ):
 			_training = self.training_score if self.training_score is not None else 0.0
 			_testing = self.testing_score if self.testing_score is not None else 0.0
 			_text = f'Training Score = {_training:.1%}\nTesting Score = {_testing:.1%}\n'
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			plt.figure( figsize=(8, 6) )
 			sns.regplot( x=y, y=y_pred, scatter_kws={ 'alpha': 0.6 }, line_kws={ 'color': 'red' } )
 			plt.plot( [ y.min( ), y.max( ) ], [ y.min( ), y.max( ) ], 'k--',
@@ -5314,7 +5314,7 @@ class AdaptiveBoost( Regression ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> AdaptiveBoost | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> AdaptiveBoost | None:
 		"""Train.
 		
 		Purpose:
@@ -5346,11 +5346,11 @@ class AdaptiveBoost( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'AdaptiveBoost'
-			exception.method = 'train( self, *args ) -> AdaptiveBoost | None'
+			exception.method = 'fit( self, *args ) -> AdaptiveBoost | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -5374,7 +5374,7 @@ class AdaptiveBoost( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'AdaptiveBoost'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -5398,7 +5398,7 @@ class AdaptiveBoost( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.r2_score = r2_score( y, self.prediction )
 			df_metrics = pd.DataFrame( { 'Metric': [ 'Training Score', 'Testing Score', 'R-Squared Score' ],
 					'Value': [ self.training_score if self.training_score is not None else np.nan,
@@ -5433,7 +5433,7 @@ class AdaptiveBoost( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.mean_absolute_error = mean_absolute_error( y, self.prediction )
 			self.mean_squared_error = mean_squared_error( y, self.prediction )
 			self.root_mean_squared_error = root_mean_squared_error( y, self.prediction )
@@ -5482,7 +5482,7 @@ class AdaptiveBoost( Regression ):
 			_training = self.training_score if self.training_score is not None else 0.0
 			_testing = self.testing_score if self.testing_score is not None else 0.0
 			_text = f'Training Score = {_training:.1%}\nTesting Score = {_testing:.1%}\n'
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			plt.figure( figsize=(8, 6) )
 			sns.regplot( x=y, y=y_pred, scatter_kws={ 'alpha': 0.6 }, line_kws={ 'color': 'red' } )
 			plt.plot( [ y.min( ), y.max( ) ], [ y.min( ), y.max( ) ], 'k--',
@@ -5725,7 +5725,7 @@ class BaggingModel( Regression ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> BaggingModel | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> BaggingModel | None:
 		"""Train.
 		
 		Purpose:
@@ -5757,11 +5757,11 @@ class BaggingModel( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'BaggingModel'
-			exception.method = 'train( self, *args ) -> BaggingModel | None'
+			exception.method = 'fit( self, *args ) -> BaggingModel | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -5785,7 +5785,7 @@ class BaggingModel( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'BaggingModel'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -5809,7 +5809,7 @@ class BaggingModel( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.r2_score = r2_score( y, self.prediction )
 			df_metrics = pd.DataFrame( { 'Metric': [ 'Training Score', 'Testing Score', 'R-Squared Score' ],
 					'Value': [ self.training_score if self.training_score is not None else np.nan,
@@ -5844,7 +5844,7 @@ class BaggingModel( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.mean_absolute_error = mean_absolute_error( y, self.prediction )
 			self.mean_squared_error = mean_squared_error( y, self.prediction )
 			self.root_mean_squared_error = root_mean_squared_error( y, self.prediction )
@@ -5894,7 +5894,7 @@ class BaggingModel( Regression ):
 			_training = self.training_score if self.training_score is not None else 0.0
 			_testing = self.testing_score if self.testing_score is not None else 0.0
 			_text = f'Training Score = {_training:.1%}\nTesting Score = {_testing:.1%}\n'
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			plt.figure( figsize=(8, 6) )
 			sns.regplot( x=y, y=y_pred, scatter_kws={ 'alpha': 0.6 }, line_kws={ 'color': 'red' } )
 			plt.plot( [ y.min( ), y.max( ) ], [ y.min( ), y.max( ) ], 'k--',
@@ -6103,7 +6103,7 @@ class VotingModel( Regression ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> VotingModel | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> VotingModel | None:
 		"""Train.
 		
 		Purpose:
@@ -6135,11 +6135,11 @@ class VotingModel( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'VotingModel'
-			exception.method = 'train( self, *args ) -> VotingModel | None'
+			exception.method = 'fit( self, *args ) -> VotingModel | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -6163,7 +6163,7 @@ class VotingModel( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'VotingModel'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -6187,7 +6187,7 @@ class VotingModel( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.r2_score = r2_score( y, self.prediction )
 			df_metrics = pd.DataFrame( { 'Metric': [ 'Training Score', 'Testing Score', 'R-Squared Score' ],
 					'Value': [ self.training_score if self.training_score is not None else np.nan,
@@ -6222,7 +6222,7 @@ class VotingModel( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.mean_absolute_error = mean_absolute_error( y, self.prediction )
 			self.mean_squared_error = mean_squared_error( y, self.prediction )
 			self.root_mean_squared_error = root_mean_squared_error( y, self.prediction )
@@ -6271,7 +6271,7 @@ class VotingModel( Regression ):
 			_training = self.training_score if self.training_score is not None else 0.0
 			_testing = self.testing_score if self.testing_score is not None else 0.0
 			_text = f'Training Score = {_training:.1%}\nTesting Score = {_testing:.1%}\n'
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			plt.figure( figsize=(8, 6) )
 			sns.regplot( x=y, y=y_pred, scatter_kws={ 'alpha': 0.6 }, line_kws={ 'color': 'red' } )
 			plt.plot( [ y.min( ), y.max( ) ], [ y.min( ), y.max( ) ], 'k--',
@@ -6503,7 +6503,7 @@ class StackingModel( Regression ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> StackingModel | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> StackingModel | None:
 		"""Train.
 		
 		Purpose:
@@ -6535,11 +6535,11 @@ class StackingModel( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'StackingModel'
-			exception.method = 'train( self, *args ) -> StackingModel | None'
+			exception.method = 'fit( self, *args ) -> StackingModel | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -6563,7 +6563,7 @@ class StackingModel( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'StackingModel'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -6587,7 +6587,7 @@ class StackingModel( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.r2_score = r2_score( y, self.prediction )
 			df_metrics = pd.DataFrame( { 'Metric': [ 'Training Score', 'Testing Score', 'R-Squared Score' ],
 					'Value': [ self.training_score if self.training_score is not None else np.nan,
@@ -6622,7 +6622,7 @@ class StackingModel( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.mean_absolute_error = mean_absolute_error( y, self.prediction )
 			self.mean_squared_error = mean_squared_error( y, self.prediction )
 			self.root_mean_squared_error = root_mean_squared_error( y, self.prediction )
@@ -6890,7 +6890,7 @@ class SupportVector( Regression ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> SupportVector | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> SupportVector | None:
 		"""Train.
 		
 		Purpose:
@@ -6923,11 +6923,11 @@ class SupportVector( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'SupportVector'
-			exception.method = 'train( self, *args ) -> SupportVector | None'
+			exception.method = 'fit( self, *args ) -> SupportVector | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -6951,7 +6951,7 @@ class SupportVector( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'SupportVector'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -6975,7 +6975,7 @@ class SupportVector( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.r2_score = r2_score( y, self.prediction )
 			df_metrics = pd.DataFrame(
 				{ 'Metric': [ 'Training Score', 'Testing Score', 'R-Squared Score' ],
@@ -7011,7 +7011,7 @@ class SupportVector( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.mean_absolute_error = mean_absolute_error( y, self.prediction )
 			self.mean_squared_error = mean_squared_error( y, self.prediction )
 			self.root_mean_squared_error = root_mean_squared_error( y, self.prediction )
@@ -7060,7 +7060,7 @@ class SupportVector( Regression ):
 			_training = self.training_score if self.training_score is not None else 0.0
 			_testing = self.testing_score if self.testing_score is not None else 0.0
 			_text = f'Training Score = {_training:.1%}\nTesting Score = {_testing:.1%}\n'
-			y_pred = self.project( X )
+			y_pred = self.predict( X )
 			plt.figure( figsize=(8, 6) )
 			sns.regplot( x=y, y=y_pred, scatter_kws={ 'alpha': 0.6 }, line_kws={ 'color': 'red' } )
 			plt.plot( [ y.min( ), y.max( ) ], [ y.min( ), y.max( ) ], 'k--',
@@ -7234,7 +7234,7 @@ class GaussianProcess( Regression ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> GaussianProcess | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> GaussianProcess | None:
 		"""Train.
 		
 		Purpose:
@@ -7259,11 +7259,11 @@ class GaussianProcess( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'GaussianProcess'
-			exception.method = 'train( self, *args ) -> GaussianProcess | None'
+			exception.method = 'fit( self, *args ) -> GaussianProcess | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -7287,7 +7287,7 @@ class GaussianProcess( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'GaussianProcess'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -7311,7 +7311,7 @@ class GaussianProcess( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			X_training, X_testing, y_training, y_testing = split( X, y, test_size=0.2 )
 			self.training_score = self.model.score( X_training, y_training )
 			self.testing_score = self.model.score( X_testing, y_testing )
@@ -7351,7 +7351,7 @@ class GaussianProcess( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.mean_absolute_error = mean_absolute_error( y, self.prediction )
 			self.mean_squared_error = mean_squared_error( y, self.prediction )
 			self.root_mean_squared_error = root_mean_squared_error( y, self.prediction )
@@ -7560,7 +7560,7 @@ class MultiLayerPerceptron( Regression ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> MultiLayerPerceptron | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> MultiLayerPerceptron | None:
 		"""Train.
 		
 		Purpose:
@@ -7585,11 +7585,11 @@ class MultiLayerPerceptron( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'MultiLayerPerceptron'
-			exception.method = 'train( self, *args ) -> MultiLayerPerceptron | None'
+			exception.method = 'fit( self, *args ) -> MultiLayerPerceptron | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray ) -> np.ndarray | None:
 		"""Project.
 		
 		Purpose:
@@ -7613,7 +7613,7 @@ class MultiLayerPerceptron( Regression ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'MultiLayerPerceptron'
-			exception.method = 'project( self, X: np.ndarray ) -> np.ndarray | None'
+			exception.method = 'predict( self, X: np.ndarray ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -7637,7 +7637,7 @@ class MultiLayerPerceptron( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			X_training, X_testing, y_training, y_testing = split( X, y, test_size=0.2 )
 			self.training_score = self.model.score( X_training, y_training )
 			self.testing_score = self.model.score( X_testing, y_testing )
@@ -7677,7 +7677,7 @@ class MultiLayerPerceptron( Regression ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.prediction = self.project( X )
+			self.prediction = self.predict( X )
 			self.mean_absolute_error = mean_absolute_error( y, self.prediction )
 			self.mean_squared_error = mean_squared_error( y, self.prediction )
 			self.root_mean_squared_error = root_mean_squared_error( y, self.prediction )

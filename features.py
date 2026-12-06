@@ -146,7 +146,7 @@ class Selector( ):
 		                         or when the base interface is called directly."""
 		raise NotImplementedError
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> object | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> object | None:
 		"""Fit Selector.
 		
 		Purpose:
@@ -206,7 +206,7 @@ class Selector( ):
 		                         or when the base interface is called directly."""
 		raise NotImplementedError
 	
-	def train_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> object | None:
+	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> object | None:
 		"""Fit and transform with Selector.
 		
 		Purpose:
@@ -344,7 +344,7 @@ class VarianceThreshold( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> sf.VarianceThreshold | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> sf.VarianceThreshold | None:
 		"""Fit VarianceThreshold.
 		
 		Purpose:
@@ -370,7 +370,7 @@ class VarianceThreshold( Selector ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'VarianceThreshold'
-			exception.method = 'train( self, *args ) -> sf.VarianceThreshold | None'
+			exception.method = 'fit( self, *args ) -> sf.VarianceThreshold | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -485,7 +485,7 @@ class VarianceThreshold( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform with VarianceThreshold.
 		
 		Purpose:
@@ -511,7 +511,7 @@ class VarianceThreshold( Selector ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'VarianceThreshold'
-			exception.method = 'train_transform( self, *args ) -> np.ndarray'
+			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 
@@ -703,7 +703,7 @@ class CCA( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> object | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> object | None:
 		"""Fit CCA.
 		
 		Purpose:
@@ -730,7 +730,7 @@ class CCA( Selector ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'CCA'
-			exception.method = 'train( self, *args ) -> object | None'
+			exception.method = 'fit( self, *args ) -> object | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -769,7 +769,7 @@ class CCA( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray,
+	def fit_transform( self, X: np.ndarray,
 		y: np.ndarray ) -> Tuple[ np.ndarray, np.ndarray ] | np.ndarray:
 		"""Fit and transform with CCA.
 		
@@ -797,7 +797,7 @@ class CCA( Selector ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'CCA'
-			exception.method = 'train_transform( self, *args ) -> Tuple[np.ndarray, np.ndarray] | np.ndarray'
+			exception.method = 'fit_transform( self, *args ) -> Tuple[np.ndarray, np.ndarray] | np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 
@@ -913,7 +913,7 @@ class PCA( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> object | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> object | None:
 		"""Fit PCA.
 		
 		Purpose:
@@ -939,7 +939,7 @@ class PCA( Selector ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'PCA'
-			exception.method = 'train( self, *args ) -> object | None'
+			exception.method = 'fit( self, *args ) -> object | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1048,7 +1048,7 @@ class PCA( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform with PCA.
 		
 		Purpose:
@@ -1072,7 +1072,7 @@ class PCA( Selector ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'PCA'
-			exception.method = 'train_transform( self, *args ) -> np.ndarray'
+			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 
@@ -1206,7 +1206,7 @@ class SelectBest( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> object | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> object | None:
 		"""Fit SelectBest.
 		
 		Purpose:
@@ -1232,7 +1232,7 @@ class SelectBest( Selector ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'SelectBest'
-			exception.method = 'train( self, *args ) -> object | None'
+			exception.method = 'fit( self, *args ) -> object | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1332,7 +1332,7 @@ class SelectBest( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform with SelectBest.
 		
 		Purpose:
@@ -1358,7 +1358,7 @@ class SelectBest( Selector ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'SelectBest'
-			exception.method = 'train_transform( self, *args ) -> np.ndarray'
+			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 
@@ -1501,7 +1501,7 @@ class SelectPercent( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> object | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> object | None:
 		"""Fit SelectPercent.
 		
 		Purpose:
@@ -1527,7 +1527,7 @@ class SelectPercent( Selector ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'SelectPercent'
-			exception.method = 'train( self, *args ) -> object | None'
+			exception.method = 'fit( self, *args ) -> object | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1627,7 +1627,7 @@ class SelectPercent( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray:
 		"""Fit and transform with SelectPercent.
 		
 		Purpose:
@@ -1653,7 +1653,7 @@ class SelectPercent( Selector ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'SelectPercent'
-			exception.method = 'train_transform( self, *args ) -> np.ndarray'
+			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 
@@ -1775,7 +1775,7 @@ class SBS( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> object | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> object | None:
 		"""Fit SBS.
 		
 		Purpose:
@@ -1823,7 +1823,7 @@ class SBS( Selector ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'SBS'
-			exception.method = 'train( self, *args ) -> object | None'
+			exception.method = 'fit( self, *args ) -> object | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -1926,7 +1926,7 @@ class SBS( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray, y: np.ndarray ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray, y: np.ndarray ) -> np.ndarray:
 		"""Fit and transform with SBS.
 		
 		Purpose:
@@ -1947,14 +1947,14 @@ class SBS( Selector ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.train( X, y )
+			self.fit( X, y )
 			self.transformed_data = self.transform( X )
 			return self.transformed_data
 		except Exception as e:
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'SBS'
-			exception.method = 'train_transform( self, *args ) -> np.ndarray'
+			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -2149,7 +2149,7 @@ class RFE( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> object | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> object | None:
 		"""Trains RFE.
 		
 		Purpose:
@@ -2176,7 +2176,7 @@ class RFE( Selector ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'RFE'
-			exception.method = 'train( self, *args ) -> object | None'
+			exception.method = 'fit( self, *args ) -> object | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -2271,7 +2271,7 @@ class RFE( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def train_transform( self, X: np.ndarray, y: np.ndarray ) -> np.ndarray:
+	def fit_transform( self, X: np.ndarray, y: np.ndarray ) -> np.ndarray:
 		"""Fit and transform with RFE.
 		
 		Purpose:
@@ -2297,7 +2297,7 @@ class RFE( Selector ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'RFE'
-			exception.method = 'train_transform( self, *args ) -> np.ndarray'
+			exception.method = 'fit_transform( self, *args ) -> np.ndarray'
 			Logger( ).write( exception )
 			raise exception
 	

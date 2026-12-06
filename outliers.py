@@ -138,7 +138,7 @@ class Outlier( ):
 		self.outliers = 0.0
 		self.inliers = 0.0
 	
-	def train( self, X: np.ndarray, y: np.ndarray ) -> object | None:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> object | None:
 		"""Fit an outlier detector.
 		
 		Purpose:
@@ -157,7 +157,7 @@ class Outlier( ):
 		    NotImplementedError: Raised when the base interface method is called directly."""
 		raise NotImplementedError
 	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ] ) -> np.ndarray:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ] ) -> np.ndarray:
 		"""Predict inliers and outliers.
 		
 		Purpose:
@@ -255,7 +255,7 @@ class IsolationForest( Outlier ):
 		self.prediction = None
 		self.anomaly_scores = None
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> IsolationForest | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> IsolationForest | None:
 		"""Fit the IsolationForest detector.
 		
 		Purpose:
@@ -285,11 +285,11 @@ class IsolationForest( Outlier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'IsolationForest'
-			exception.method = 'train( self, *args ) -> IsolationForest | None'
+			exception.method = 'fit( self, *args ) -> IsolationForest | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray | None:
 		"""Predict with the IsolationForest detector.
 		
 		Purpose:
@@ -315,7 +315,7 @@ class IsolationForest( Outlier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'IsolationForest'
-			exception.method = 'project( self, *args ) -> np.ndarray | None'
+			exception.method = 'predict( self, *args ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -341,7 +341,7 @@ class IsolationForest( Outlier ):
 		           construction fails."""
 		try:
 			throw_if( 'X', X )
-			y_pred = self.project( X, y )
+			y_pred = self.predict( X, y )
 			self.anomaly_scores = self.model.decision_function( X )
 			self.outliers = float( np.sum( y_pred == -1 ) )
 			self.inliers = float( np.sum( y_pred == 1 ) )
@@ -455,7 +455,7 @@ class OneClass( Outlier ):
 		self.prediction = None
 		self.anomaly_scores = None
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> OneClass | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> OneClass | None:
 		"""Fit the One-Class SVM detector.
 		
 		Purpose:
@@ -485,11 +485,11 @@ class OneClass( Outlier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'OneClass'
-			exception.method = 'train( self, *args ) -> OneClass | None'
+			exception.method = 'fit( self, *args ) -> OneClass | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray | None:
 		"""Predict with the One-Class SVM detector.
 		
 		Purpose:
@@ -515,7 +515,7 @@ class OneClass( Outlier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'OneClass'
-			exception.method = 'project( self, *args ) -> np.ndarray | None'
+			exception.method = 'predict( self, *args ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -541,7 +541,7 @@ class OneClass( Outlier ):
 		           construction fails."""
 		try:
 			throw_if( 'X', X )
-			y_pred = self.project( X, y )
+			y_pred = self.predict( X, y )
 			self.anomaly_scores = self.model.decision_function( X )
 			self.outliers = float( np.sum( y_pred == -1 ) )
 			self.inliers = float( np.sum( y_pred == 1 ) )
@@ -658,7 +658,7 @@ class OutlierFactor( Outlier ):
 		self.prediction = None
 		self.anomaly_scores = None
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> OutlierFactor | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> OutlierFactor | None:
 		"""Fit the Local Outlier Factor detector.
 		
 		Purpose:
@@ -692,11 +692,11 @@ class OutlierFactor( Outlier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'OutlierFactor'
-			exception.method = 'train( self, *args ) -> OutlierFactor | None'
+			exception.method = 'fit( self, *args ) -> OutlierFactor | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray | None:
 		"""Predict with the Local Outlier Factor detector.
 		
 		Purpose:
@@ -725,7 +725,7 @@ class OutlierFactor( Outlier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'OutlierFactor'
-			exception.method = 'project( self, *args ) -> np.ndarray | None'
+			exception.method = 'predict( self, *args ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -752,7 +752,7 @@ class OutlierFactor( Outlier ):
 		try:
 			throw_if( 'X', X )
 			if self.novelty:
-				y_pred = self.project( X, y )
+				y_pred = self.predict( X, y )
 				self.anomaly_scores = self.model.decision_function( X )
 			else:
 				y_pred = self.model.fit_predict( X )
@@ -861,7 +861,7 @@ class EllipticSquare( Outlier ):
 		self.prediction = None
 		self.anomaly_scores = None
 	
-	def train( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> EllipticSquare | None:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> EllipticSquare | None:
 		"""Fit the EllipticEnvelope detector.
 		
 		Purpose:
@@ -891,11 +891,11 @@ class EllipticSquare( Outlier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'EllipticSquare'
-			exception.method = 'train( self, *args ) -> EllipticSquare | None'
+			exception.method = 'fit( self, *args ) -> EllipticSquare | None'
 			Logger( ).write( exception )
 			raise exception
 	
-	def project( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray | None:
+	def predict( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> np.ndarray | None:
 		"""Predict with the EllipticEnvelope detector.
 		
 		Purpose:
@@ -921,7 +921,7 @@ class EllipticSquare( Outlier ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'EllipticSquare'
-			exception.method = 'project( self, *args ) -> np.ndarray | None'
+			exception.method = 'predict( self, *args ) -> np.ndarray | None'
 			Logger( ).write( exception )
 			raise exception
 	
@@ -947,7 +947,7 @@ class EllipticSquare( Outlier ):
 		           construction fails."""
 		try:
 			throw_if( 'X', X )
-			y_pred = self.project( X, y )
+			y_pred = self.predict( X, y )
 			self.anomaly_scores = self.model.decision_function( X )
 			self.outliers = float( np.sum( y_pred == -1 ) )
 			self.inliers = float( np.sum( y_pred == 1 ) )
