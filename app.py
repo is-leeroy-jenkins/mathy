@@ -11593,8 +11593,9 @@ elif mode == 'Regression Models':
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 			
-			with st.expander( label='Dimensionality Reduction', icon='🎚️',
+			with st.expander( label='Feature Selection', icon='🎚️',
 					key='regression_selectors' ):
+				
 				with st.expander( 'Variance Threshold', expanded=False ):
 					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
 						help=cfg.VARIANCE_THRESHOLD )
@@ -12067,6 +12068,7 @@ elif mode == 'Regression Models':
 		# REGRESSION MODELS
 		# ------------------------------------------------------------------
 		with st.expander( 'Linear Models', expanded=False ):
+			
 			with st.expander( 'Ordinary Least Squares', expanded=False ):
 				ols_defaults = { 'regression_ols_test_size': 0.20,
 					'regression_ols_random_state': 42, 'regression_ols_fit_intercept': True,
@@ -13562,6 +13564,7 @@ elif mode == 'Regression Models':
 						st.error( f'Stochastic Gradient Descent training failed: {ex}' )
 		
 		with st.expander( 'Instance Models', expanded=False ):
+			
 			with st.expander( 'k-Nearest Neighbors', expanded=False ):
 				knn_defaults = { 'regression_knn_neighbors': 5, 'regression_knn_weights':
 					'uniform',
@@ -14118,6 +14121,7 @@ elif mode == 'Regression Models':
 						st.error( f'Support Vector Regression training failed: {ex}' )
 		
 		with st.expander( 'Tree Models', expanded=False ):
+			
 			with st.expander( 'Extra Trees Regressor', expanded=False ):
 				extra_defaults = { 'regression_extra_estimators': 100,
 					'regression_extra_criterion': 'squared_error',
@@ -14832,6 +14836,7 @@ elif mode == 'Regression Models':
 						st.error( f'Random Forest training failed: {ex}' )
 		
 		with st.expander( 'Ensemble Models', expanded=False ):
+			
 			with st.expander( 'Adaptive Boosting', expanded=False ):
 				ada_defaults = { 'regression_ada_estimators': 50,
 					'regression_ada_learning_rate': 1.0, 'regression_ada_loss': 'linear',
@@ -16992,7 +16997,7 @@ elif mode == 'Clustering Models':
 							commit_frame( df_processed )
 							st.success( 'Reset to Working.' )
 			
-			with st.expander( label='Dimensionality Reduction', icon='🎚️',
+			with st.expander( label='Feature Selection', icon='🎚️',
 					key='cluster_selectors' ):
 				
 				with st.expander( 'Variance Threshold', expanded=False ):
