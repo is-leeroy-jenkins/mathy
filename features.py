@@ -1591,7 +1591,7 @@ class RFE( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def fit( self, X: np.ndarray, y: np.ndarray ) -> RFE:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> 'RFE':
 		"""Trains RFE.
 		
 		Purpose:
@@ -1927,7 +1927,7 @@ class CCA( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def fit( self, X: np.ndarray, y: np.ndarray ) -> CCA:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> 'CCA':
 		"""Fit CCA.
 
 		Purpose:
@@ -2135,7 +2135,7 @@ class PCA( Selector ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> PCA:
+	def fit( self, X: np.ndarray, y: Optional[ np.ndarray ]=None ) -> 'PCA':
 		"""Fit PCA.
 
 		Purpose:
@@ -2352,7 +2352,7 @@ class LDA( Selector ):
 		"""
 		return self.model.explained_variance_ratio_
 	
-	def fit( self, X: np.ndarray, y: np.ndarray ) -> LDA:
+	def fit( self, X: np.ndarray, y: np.ndarray ) -> 'LDA':
 		"""Fit the discriminant projection.
 
 		Purpose:
@@ -2514,7 +2514,7 @@ class LinearEmbedding( Selector ):
 		"""
 		return self.model.reconstruction_error_
 	
-	def fit( self, X: np.ndarray ) -> LinearEmbedding:
+	def fit( self, X: np.ndarray ) -> 'LinearEmbedding':
 		"""Fit the neighborhood model and learn the training embedding.
 
 		Purpose:
@@ -2663,7 +2663,7 @@ class IsomapEmbedding( Selector ):
 		"""
 		return self.model.reconstruction_error( )
 	
-	def fit( self, X: np.ndarray ) -> IsomapEmbedding:
+	def fit( self, X: np.ndarray ) -> 'IsomapEmbedding':
 		"""Fit the training graph and learn its embedding.
 
 		Purpose:
@@ -2819,7 +2819,7 @@ class LaplacianEigenmap( Selector ):
 		"""
 		return self.model.embedding_
 
-	def fit( self, X: np.ndarray ) -> LaplacianEigenmaps:
+	def fit( self, X: np.ndarray ) -> 'LaplacianEigenmap':
 		"""Fit the affinity graph and learn its spectral embedding.
 
 		Purpose:
@@ -2829,7 +2829,7 @@ class LaplacianEigenmap( Selector ):
 		    X (np.ndarray): Numeric feature matrix of shape (n_samples, n_features).
 
 		Returns:
-		    LaplacianEigenmaps: The fitted selector.
+		    LaplacianEigenmap: The fitted selector.
 
 		Raises:
 		    Error: If input validation or estimator fitting fails.
@@ -2844,7 +2844,7 @@ class LaplacianEigenmap( Selector ):
 			exception = Error( e )
 			exception.module = 'mathy'
 			exception.cause = 'LaplacianEigenmap'
-			exception.method = 'fit( self, X: np.ndarray ) -> LaplacianEigenmaps'
+			exception.method = 'fit( self, X: np.ndarray ) -> LaplacianEigenmap'
 			Logger( ).write( exception )
 			raise exception
 
@@ -2963,7 +2963,7 @@ class StochasticNeighborEmbedding( Selector ):
 		"""
 		return self.model.kl_divergence_
 
-	def fit( self, X: np.ndarray ) -> StochasticNeighborEmbedding:
+	def fit( self, X: np.ndarray ) -> 'StochasticNeighborEmbedding':
 		"""Fit t-SNE and store the sample coordinates.
 
 		Purpose:
