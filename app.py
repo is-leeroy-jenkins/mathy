@@ -83,9 +83,6 @@ import time
 from pathlib import Path
 from sklearn.feature_selection import mutual_info_regression
 from sklearn.preprocessing import StandardScaler as SKStandardScaler
-from sklearn.preprocessing import OrdinalEncoder as SKOrdinalEncoder
-from sklearn.preprocessing import TargetEncoder as SKTargetEncoder
-from sklearn.impute import SimpleImputer as SKSimpleImputer, KNNImputer as SKKNNImputer
 from statsmodels.stats.power import TTestPower
 from sklearn.neighbors import NearestNeighbors
 from sklearn.svm import OneClassSVM
@@ -105,8 +102,7 @@ from transformers import (Binarizer, LabelBinarizer, MultiLabelBinarizer, TfidfT
 from clusters import (KMeans, DBSCAN, Agglomerative, Spectral, OPTICS, MeanShift,
 	AffinityPropagation, Birch)
 
-from features import (VarianceThreshold, CCA, PCA, SelectBest, SelectPercent, SBS, RFE,
-	LDA, LinearEmbedding, IsomapEmbedding, LaplacianEigenmap, StochasticNeighborEmbedding)
+from features import (VarianceThreshold, CCA, PCA, SelectBest, SelectPercent, SBS, RFE)
 import classifications as classification_model
 import regressions as regression_model
 from classifications import (Perceptron, LogisticRegression, DecisionTree, SupportVector,
@@ -1137,438 +1133,6 @@ def replace_columns( df_frame: pd.DataFrame, column_names: list[ str ], result: 
 	df_updated = df_frame.drop( columns=column_names, errors='ignore' )
 	df_updated = pd.concat( [ df_updated, df_result ], axis=1 )
 	return df_updated
-
-def open_feature_engineering( destination: str ) -> None:
-	"""Open Feature Engineering for the current model workflow.
-
-	Purpose:
-	    Selects the preparation mode and preselects its destination.
-
-	Args:
-	    destination (str): Model mode requesting feature preparation.
-	"""
-	throw_if( 'destination', destination )
-	st.session_state[ 'feature_engineering_destination' ] = destination
-	st.session_state[ 'ml_mode_radio' ] = 'Feature Engineering'
-	st.session_state[ 'active_mode' ] = 'Feature Engineering'
-
-def sync_feature_engineering_source( preparing: bool ) -> None:
-	"""Invalidate prepared inputs when their source dataset changes.
-
-	Purpose:
-	    Tracks the dataset identity and contents across preparation and model runs.
-
-	Args:
-	    preparing (bool): Whether the current view is Feature Engineering.
-	"""
-	df_source = get_loaded_dataset( )
-	source = st.session_state.get( 'active_source_signature' )
-	saved = st.session_state.get( 'feature_engineering_source' )
-	if saved is not None:
-		prior_source, df_prior = saved
-		same_frame = (df_prior is None and df_source is None) or (
-			df_prior is not None and df_source is not None and df_prior.equals( df_source ))
-		if prior_source != source or not same_frame:
-			reset_classification_mode_state( )
-			clear_regression_results( )
-			clear_keys( [ 'clustering_source_signature', 'classification_processing_source_signature',
-				'feature_engineering_source', 'feature_engineering_working_targets',
-				'model_preprocessing', 'cluster_preprocessing_result' ] )
-			reset_session_prefixes( ( 'preprocessing_', ) )
-			saved = None
-
-	if preparing and saved is None:
-		st.session_state[ 'feature_engineering_source' ] = (source,
-			df_source.copy( ) if df_source is not None else None)
-
-def use_feature_engineering_data( destination: str, preprocessing: Optional[ tuple ]=None ) -> None:
-	"""Open the model with the prepared inputs in session state.
-
-	Purpose:
-	    Updates the model input frames and clears fitted supervised results before
-	    navigating. The sidebar's direct-entry reset callback remains available.
-
-	Args:
-	    destination (str): Model mode receiving the prepared dataset.
-	    preprocessing (Optional[tuple]): Ordered settings and raw input columns.
-	"""
-	throw_if( 'destination', destination )
-	df_frame = st.session_state.get( 'df_processed' )
-	if not has_loaded_dataset( df_frame ):
-		df_frame = st.session_state[ 'df_working' ].copy( )
-
-	st.session_state[ 'df_processed' ] = df_frame
-	commit_frame( df_frame )
-	if destination != 'Clustering Models':
-		clear_regression_results( )
-		st.session_state[ 'df_classification_scores' ] = pd.DataFrame( )
-
-	st.session_state[ 'model_preprocessing' ] = (destination, preprocessing) if preprocessing else None
-	st.session_state.pop( 'cluster_preprocessing_result', None )
-	st.session_state[ 'ml_mode_radio' ] = destination
-	st.session_state[ 'active_mode' ] = destination
-
-def get_preprocessing_methods( destination: str ) -> list[ str ]:
-	"""Return preprocessing methods available for fitted model inputs.
-
-	Purpose:
-	    Offers operations with out-of-sample support to supervised models and
-	    permits full-dataset embeddings for clustering.
-
-	Args:
-	    destination (str): Model mode that will use the steps.
-
-	Returns:
-	    list[str]: Supported method labels.
-	"""
-	methods = [ 'Mean Imputer', 'Median Imputer', 'Nearest Neighbor Imputer', 'Iterative Imputer',
-		'Standard Scaler', 'Min-Max Scaler', 'Robust Scaler', 'Max Abs Scaler',
-		'Normalizer', 'One-Hot Encoder', 'Ordinal Encoder', 'Polynomial Features',
-		'Binarizer', 'TF-IDF Transformer', 'TF-IDF Vectorizer', 'Count Vectorizer', 'Hash Vectorizer',
-		'Dictionary Vectorizer', 'Feature Hasher',
-		'Variance Threshold', 'PCA', 'Locally Linear Embedding', 'Isomap' ]
-	if destination == 'Clustering Models':
-		return methods + [ 'Laplacian Eigenmaps', 't-SNE' ]
-
-	methods += [ 'Target Encoder', 'Select K Best', 'Select Percentile', 'SBS', 'RFE' ]
-	if destination == 'Classification Models':
-		methods.append( 'LDA' )
-	else:
-		methods.append( 'CCA' )
-
-	return methods
-
-def fit_preprocessing( df_train: pd.DataFrame, df_test: Optional[ pd.DataFrame ], y_train: Optional[ np.ndarray ], steps: list[ tuple ], classification: bool ) -> tuple[ pd.DataFrame, Optional[ pd.DataFrame ] ]:
-	"""Fit ordered preprocessing steps and apply the same fitted steps to held-out data.
-
-	Purpose:
-	    Learns only from the supplied fitting partition. Preserves row indices and
-	    uses the training output schema for the corresponding test output.
-
-	Args:
-	    df_train (pd.DataFrame): Features used to fit preprocessing.
-	    df_test (Optional[pd.DataFrame]): Held-out features, or None for clustering.
-	    y_train (Optional[np.ndarray]): Training targets for supervised steps.
-	    steps (list[tuple]): Ordered method, columns, and configuration tuples.
-	    classification (bool): Whether supervised steps use classification scoring.
-
-	Returns:
-	    tuple[pd.DataFrame, Optional[pd.DataFrame]]: Model-ready feature partitions.
-
-	Raises:
-	    ValueError: If a step has invalid inputs or produces unusable features.
-	"""
-	throw_if( 'df_train', df_train )
-	df_fit = df_train.copy( )
-	df_apply = df_test.copy( ) if df_test is not None else None
-	for index, (method, selected, value, neighbors) in enumerate( steps, start=1 ):
-		columns = list( selected ) if selected else df_fit.columns.tolist( )
-		if not columns or any( column not in df_fit for column in columns ):
-			raise ValueError( f'Step {index} ({method}) references unavailable columns.' )
-
-		X_fit = df_fit[ columns ]
-		X_apply = df_apply[ columns ] if df_apply is not None else None
-		supervised = method in ( 'LDA', 'CCA', 'Target Encoder', 'Select K Best',
-			'Select Percentile', 'SBS', 'RFE' )
-		if supervised:
-			throw_if( 'training targets', y_train )
-
-		if method in ( 'Laplacian Eigenmaps', 't-SNE' ) and X_apply is not None:
-			raise ValueError( f'{method} requires fitting the entire dataset.' )
-
-		if method in ( 'TF-IDF Vectorizer', 'Count Vectorizer', 'Hash Vectorizer' ):
-			if len( columns ) != 1:
-				raise ValueError( f'Select one text column for {method}.' )
-
-			if method == 'TF-IDF Vectorizer':
-				estimator = TfidfVectorizer( max_features=value )
-			elif method == 'Count Vectorizer':
-				estimator = CountVectorizer( max_features=value )
-			else:
-				estimator = HashVectorizer( num=value )
-			X_fit = X_fit.iloc[ :, 0 ].fillna( '' ).astype( str ).to_numpy( )
-			if X_apply is not None:
-				X_apply = X_apply.iloc[ :, 0 ].fillna( '' ).astype( str ).to_numpy( )
-		elif method in ( 'Dictionary Vectorizer', 'Feature Hasher' ):
-			estimator = DictVectorizer( ) if method == 'Dictionary Vectorizer' else FeatureHasher(
-				n_features=value )
-			X_fit = X_fit.astype( object ).where( X_fit.notna( ), '' ).to_dict( orient='records' )
-			if X_apply is not None:
-				X_apply = X_apply.astype( object ).where( X_apply.notna( ), '' ).to_dict( orient='records' )
-		elif method in ( 'One-Hot Encoder', 'Ordinal Encoder', 'Target Encoder' ):
-			if method == 'One-Hot Encoder':
-				estimator = OneHotEncoder( sparse=False, unknown='ignore' )
-			elif method == 'Ordinal Encoder':
-				estimator = SKOrdinalEncoder( handle_unknown='use_encoded_value', unknown_value=-1,
-					encoded_missing_value=-1 )
-			else:
-				estimator = SKTargetEncoder( target_type='auto' if classification else 'continuous', random_state=42 )
-			X_fit = X_fit.astype( object ).where( X_fit.notna( ), np.nan ).to_numpy( )
-			if X_apply is not None:
-				X_apply = X_apply.astype( object ).where( X_apply.notna( ), np.nan ).to_numpy( )
-		else:
-			X_fit = X_fit.apply( pd.to_numeric, errors='raise' ).to_numpy( dtype=float, na_value=np.nan )
-			if X_apply is not None:
-				X_apply = X_apply.apply( pd.to_numeric, errors='raise' ).to_numpy( dtype=float,
-					na_value=np.nan )
-
-			score_func = sf.f_classif if classification else sf.f_regression
-			tree = DecisionTreeClassifier( random_state=42 ) if classification else DecisionTreeRegressor(
-				random_state=42 )
-			estimators = {
-				'Mean Imputer': lambda: SKSimpleImputer( strategy='mean', keep_empty_features=True ),
-				'Median Imputer': lambda: SKSimpleImputer( strategy='median', keep_empty_features=True ),
-				'Nearest Neighbor Imputer': lambda: SKKNNImputer( n_neighbors=value, keep_empty_features=True ),
-				'Iterative Imputer': lambda: IterativeImputer( max_iter=value ),
-				'Standard Scaler': StandardScaler,
-				'Min-Max Scaler': MinMaxScaler,
-				'Robust Scaler': RobustScaler,
-				'Max Abs Scaler': MaxAbsScaler,
-				'Normalizer': NormalScaler,
-				'Polynomial Features': lambda: PolynomialFeatures( degree=value, interaction=False ),
-				'Binarizer': lambda: Binarizer( threshold=value ),
-				'TF-IDF Transformer': TfidfTransformer,
-				'Variance Threshold': lambda: sf.VarianceThreshold( threshold=value ),
-				'Select K Best': lambda: sf.SelectKBest( score_func=score_func, k=value ),
-				'Select Percentile': lambda: sf.SelectPercentile( score_func=score_func, percentile=value ),
-				'SBS': lambda: SBS( classifier=tree, k_features=value,
-					scoring=accuracy_score if classification else r2_score ),
-				'RFE': lambda: sf.RFE( estimator=tree, n_features_to_select=value ),
-				'PCA': lambda: PCA( num=value ),
-				'LDA': lambda: LDA( num=value ),
-				'CCA': lambda: CCA( num=1 ),
-				'Locally Linear Embedding': lambda: LinearEmbedding( num=value, neighbors=neighbors ),
-				'Isomap': lambda: IsomapEmbedding( num=value, neighbors=neighbors ),
-				'Laplacian Eigenmaps': lambda: LaplacianEigenmap( num=value, neighbors=neighbors ),
-				't-SNE': lambda: StochasticNeighborEmbedding( num=neighbors, perplexity=value ),
-			}
-			estimator = estimators[ method ]( )
-
-		try:
-			if method == 'CCA':
-				result, _ = estimator.fit_transform( X_fit, y_train.reshape( -1, 1 ) )
-			else:
-				result = estimator.fit_transform( X_fit, y_train ) if supervised else estimator.fit_transform( X_fit )
-			keeps_columns = method in ( 'Mean Imputer', 'Median Imputer', 'Nearest Neighbor Imputer',
-				'Standard Scaler', 'Min-Max Scaler', 'Robust Scaler', 'Max Abs Scaler', 'Normalizer',
-				'Binarizer', 'Ordinal Encoder', 'TF-IDF Transformer' )
-			output_names = columns if keeps_columns else [ ]
-			if method in ( 'Variance Threshold', 'Select K Best', 'Select Percentile', 'RFE' ):
-				output_names = [ column for column, keep in zip( columns, estimator.get_support( ) )
-					if keep ]
-
-			df_result = normalize_result_frame( result, df_fit.index, f'step_{index}', output_names )
-			df_fit = pd.concat( [ df_fit.drop( columns=columns ), df_result ], axis=1,
-				verify_integrity=True )
-			if df_apply is not None:
-				df_result_test = normalize_result_frame( estimator.transform( X_apply ),
-					df_apply.index, f'step_{index}', df_result.columns.tolist( ) )
-				if not df_result.columns.equals( df_result_test.columns ):
-					raise ValueError( 'Training and test output columns do not match.' )
-				df_apply = pd.concat( [ df_apply.drop( columns=columns ), df_result_test ], axis=1,
-					verify_integrity=True )
-		except ( Error, ValueError, TypeError, np.linalg.LinAlgError ) as ex:
-			raise ValueError( f'Step {index} ({method}) failed: {ex}' ) from ex
-
-	for df_partition in ( df_fit, df_apply ):
-		if df_partition is not None:
-			if df_partition.empty or not all( pd.api.types.is_numeric_dtype( dtype )
-					for dtype in df_partition.dtypes ):
-				raise ValueError( 'Preprocessing must produce at least one numeric feature. '
-					'Encode or extract any remaining non-numeric columns.' )
-			if not np.isfinite( df_partition.to_numpy( dtype=float, na_value=np.nan ) ).all( ):
-				raise ValueError( 'The preprocessed features contain missing or infinite values.' )
-
-	return df_fit, df_apply
-
-def preprocess_model_split( model: object, X_train: object, X_test: object, y_train: np.ndarray, steps: list[ tuple ], classification: bool ) -> tuple:
-	"""Prepare a model's training and test partitions.
-
-	Purpose:
-	    Converts fitted preprocessing output to the numeric matrices expected by
-	    Mathy's wrappers and provides its feature names for model reports.
-
-	Args:
-	    model (object): Mathy model wrapper used for the current run.
-	    X_train (object): Training predictors from the model's own splitter.
-	    X_test (object): Testing predictors from the model's own splitter.
-	    y_train (np.ndarray): Training targets.
-	    steps (list[tuple]): Ordered preprocessing settings.
-	    classification (bool): Whether to use classification scoring.
-
-	Returns:
-	    tuple: Training features, test features, and fitted feature names.
-	"""
-	df_train, df_test = fit_preprocessing( X_train, X_test, y_train, steps, classification )
-	X_fit = df_train.to_numpy( dtype=float )
-	X_apply = df_test.to_numpy( dtype=float )
-	if not classification:
-		# Regression wrappers score their stored partitions during fitting.
-		model.X_train = X_fit
-		model.X_test = X_apply
-	return X_fit, X_apply, df_train.columns.tolist( )
-
-def render_preprocessing_settings( destination: str, df_working: pd.DataFrame ) -> None:
-	"""Collect ordered settings for model-time preprocessing.
-
-	Purpose:
-	    Reuses the working dataset as the raw source and provides a separate
-	    handoff from the existing whole-dataset preview workflow.
-
-	Args:
-	    destination (str): Model mode receiving the settings.
-	    df_working (pd.DataFrame): Unprocessed working dataset.
-	"""
-	key = f'preprocessing_{destination}'
-	steps = st.session_state.get( f'{key}_steps', [ ] )
-	with st.expander( 'Preprocessing Settings for Model Runs', icon='⚙️' ):
-		st.caption( 'Steps run in order. Classification and regression fit steps on training rows.' )
-		targets = st.session_state.get( 'feature_engineering_working_targets',
-			get_target_columns( df_working ) )
-		excluded = [ column for column in targets if column in df_working.columns ]
-		if destination != 'Clustering Models':
-			target_options = (df_working.select_dtypes( include='number' ).columns.tolist( )
-				if destination == 'Regression Models' else df_working.columns.tolist( ))
-			target_default = (target_options.index( excluded[ 0 ] )
-				if len( excluded ) == 1 and excluded[ 0 ] in target_options else None)
-			target = st.selectbox( 'Model Target', target_options, index=target_default,
-				key=f'{key}_target' )
-			excluded = [ target ] if target is not None else [ ]
-
-		feature_options = [ col for col in df_working.columns if col not in excluded ]
-		features = st.multiselect( 'Model Features', feature_options, default=feature_options,
-			key=f'{key}_features' )
-		method = st.selectbox( 'Step', get_preprocessing_methods( destination ), key=f'{key}_method' )
-		columns = st.multiselect( 'Columns', features, key=f'{key}_columns',
-			help='Leave empty to use every feature available at this step, including earlier outputs.' )
-		value, neighbors = None, None
-		if method in ( 'Binarizer', 'Variance Threshold', 't-SNE' ):
-			label = 'Perplexity' if method == 't-SNE' else 'Threshold'
-			minimum = 0.01 if method == 't-SNE' else (0.0 if method == 'Variance Threshold' else None)
-			value = st.number_input( label, min_value=minimum,
-				value=30.0 if method == 't-SNE' else 0.0, key=f'{key}_{method}_value' )
-		if method in ( 'PCA', 'LDA', 'Locally Linear Embedding', 'Isomap', 'Laplacian Eigenmaps' ):
-			value = st.number_input( 'Components', min_value=1, value=2, step=1,
-				key=f'{key}_{method}_value' )
-		if method in ( 'Locally Linear Embedding', 'Isomap', 'Laplacian Eigenmaps' ):
-			neighbors = st.number_input( 'Neighbors', min_value=1, value=5, step=1,
-				key=f'{key}_{method}_neighbors' )
-		if method == 't-SNE':
-			neighbors = st.number_input( 'Components', min_value=1, max_value=3, value=2, step=1,
-				key=f'{key}_{method}_components' )
-		integer_options = { 'Nearest Neighbor Imputer': ('Neighbors', 5),
-			'Iterative Imputer': ('Iterations', 10), 'Polynomial Features': ('Degree', 2), 'TF-IDF Vectorizer': ('Maximum Features', 100),
-			'Count Vectorizer': ('Maximum Features', 100), 'Hash Vectorizer': ('Features', 100),
-			'Feature Hasher': ('Features', 100), 'Select K Best': ('Features to Keep', 2),
-			'Select Percentile': ('Percentile', 50),
-			'SBS': ('Features to Keep', 2), 'RFE': ('Features to Keep', 2) }
-		if method in integer_options:
-			label, default = integer_options[ method ]
-			value = st.number_input( label, min_value=1, max_value=100 if method == 'Select Percentile'
-				else None, value=default, step=1, key=f'{key}_{method}_value' )
-
-		left, right = st.columns( 2 )
-		text_step = method in ( 'TF-IDF Vectorizer', 'Count Vectorizer', 'Hash Vectorizer' )
-		if left.button( 'Add Step', icon='➕', key=f'{key}_add',
-				disabled=text_step and len( columns ) != 1 ):
-			steps = steps + [ (method, tuple( columns ), value, neighbors) ]
-			st.session_state[ f'{key}_steps' ] = steps
-
-		if right.button( 'Remove Last Step', icon='↩️', key=f'{key}_remove', disabled=not steps ):
-			steps = steps[ :-1 ]
-			st.session_state[ f'{key}_steps' ] = steps
-
-		if steps:
-			df_steps = pd.DataFrame( [ { 'Step': i, 'Method': name,
-				'Columns': ', '.join( selected ) if selected else 'All current features',
-				'Setting': str( parameter ) if parameter is not None else '',
-				'Additional Setting': str( extra ) if extra is not None else '' }
-				for i, (name, selected, parameter, extra) in enumerate( steps, start=1 ) ] )
-			render_data_editor( df_steps, key=f'{key}_ordered_steps', disabled=True )
-
-		st.button( 'Use Settings for Model Runs', icon='➡️', key=f'{key}_use',
-			disabled=not steps or not features or (destination != 'Clustering Models' and not excluded),
-			on_click=use_feature_engineering_data, args=(destination, (steps, features, excluded)) )
-
-
-def render_embedding_controls( label: str, prefix: str, df_working: pd.DataFrame ) -> None:
-	"""Render one additional dimensionality-reduction operation.
-
-	Purpose:
-	    Applies the selected embedding to numeric features, preserving their row
-	    index and the target columns. Batch-only embeddings are previews in
-	    supervised workflows.
-
-	Args:
-	    label (str): Display name of the embedding method.
-	    prefix (str): Destination prefix used for widget keys.
-	    df_working (pd.DataFrame): Working frame used when no processed data exists.
-	"""
-	methods = { 'LDA': ('lda', LDA), 'Locally Linear Embedding': ('lle', LinearEmbedding),
-		'Isomap': ('isomap', IsomapEmbedding), 'Laplacian Eigenmaps': ('eigenmap', LaplacianEigenmap),
-		't-SNE': ('tsne', StochasticNeighborEmbedding) }
-	method, estimator = methods[ label ]
-	key = f'{prefix}_{method}'
-	df_input = st.session_state.get( 'df_processed' )
-	if not has_loaded_dataset( df_input ):
-		df_input = df_working
-
-	targets = get_target_columns( df_input )
-	options = [ column for column in df_input.select_dtypes( include='number' ).columns
-		if column not in targets ]
-	preview_only = prefix != 'cluster' and method in ( 'eigenmap', 'tsne' )
-	with st.expander( label, expanded=False ):
-		columns = st.multiselect( 'Columns', options, key=f'{key}_columns' )
-		components = st.number_input( 'Components', min_value=1,
-			max_value=3 if method == 'tsne' else None, value=2, step=1, key=f'{key}_components' )
-		if method in ( 'lle', 'isomap', 'eigenmap' ):
-			neighbors = st.number_input( 'Neighbors', min_value=1, value=5, step=1,
-				key=f'{key}_neighbors' )
-		if method == 'tsne':
-			perplexity = st.number_input( 'Perplexity', min_value=0.01, value=30.0,
-				key=f'{key}_perplexity' )
-
-		left, right = st.columns( 2 )
-		if left.button( 'Preview' if preview_only else 'Apply', icon='✔️', key=f'{key}_apply',
-				disabled=not columns or (method == 'lda' and len( targets ) != 1) ):
-			try:
-				X = df_input[ columns ].to_numpy( )
-				if method == 'lda':
-					result = estimator( num=components ).fit_transform( X,
-						df_input[ targets[ 0 ] ].to_numpy( ) )
-				elif method == 'tsne':
-					result = estimator( num=components, perplexity=perplexity ).fit_transform( X )
-				else:
-					result = estimator( num=components, neighbors=neighbors ).fit_transform( X )
-
-				df_embedding = normalize_result_frame( result, df_input.index, method, [ ] )
-				if preview_only:
-					st.session_state[ f'{key}_preview' ] = (df_input.copy( ), df_embedding)
-				else:
-					df_output = pd.concat( [ df_input.drop( columns=columns ), df_embedding ],
-						axis=1, verify_integrity=True )
-					selected = get_feature_columns( df_input )
-					st.session_state[ 'features' ] = [
-						column for column in selected if column not in columns
-					] + df_embedding.columns.tolist( )
-					st.session_state[ 'df_processed' ] = df_output
-					commit_frame( df_output )
-					st.rerun( )
-			except ( ValueError, Error ) as ex:
-				st.error( f'{label} failed: {ex}' )
-
-		if right.button( 'Reset', icon='🔁', key=f'{key}_reset' ):
-			st.session_state.pop( f'{key}_preview', None )
-			if not preview_only:
-				st.session_state[ 'features' ] = [ column for column in df_working.columns
-					if column not in targets ]
-				processed_to_working( )
-			st.rerun( )
-
-		preview = st.session_state.get( f'{key}_preview' )
-		if preview_only and preview is not None and preview[ 0 ].equals( df_input ):
-			render_data_editor( preview[ 1 ], key=f'{key}_result' )
-
 
 def apply_text_vectorizer( df_frame: pd.DataFrame, column_names: list[ str ], vectorizer: object,
 	prefix: str ) -> pd.DataFrame:
@@ -4745,9 +4309,6 @@ with st.sidebar:
 		st.session_state[ 'visualization_mode_radio' ]=None
 		st.session_state[ 'active_mode' ] = selected_mode
 		
-		if selected_mode in ( 'Classification Models', 'Regression Models', 'Clustering Models' ):
-			st.session_state.pop( 'model_preprocessing', None )
-
 		if selected_mode == 'Classification Models':
 			reset_classification_mode_state( )
 		elif selected_mode == 'Regression Models':
@@ -4855,22 +4416,6 @@ with st.sidebar:
 	mode = st.session_state[ 'active_mode' ]
 
 style_subheaders( )
-
-feature_engineering = mode == 'Feature Engineering'
-if feature_engineering:
-	st.subheader( cfg.MODE[ mode ] )
-	mode = st.selectbox( 'Prepare data for',
-		[ 'Classification Models', 'Regression Models', 'Clustering Models' ],
-		key='feature_engineering_destination' )
-
-if feature_engineering or mode in ( 'Classification Models', 'Regression Models', 'Clustering Models' ):
-	sync_feature_engineering_source( feature_engineering )
-
-model_preprocessing = st.session_state.get( 'model_preprocessing' )
-if model_preprocessing and model_preprocessing[ 0 ] == mode and not feature_engineering:
-	preprocessing_steps, preprocessing_features, preprocessing_targets = model_preprocessing[ 1 ]
-else:
-	preprocessing_steps, preprocessing_features, preprocessing_targets = [ ], [ ], [ ]
 
 # ============================================
 # DATA PROFILING MODE
@@ -5993,8 +5538,7 @@ elif mode == 'Classification Models':
 	
 	left, center, right = st.columns( [ 0.025, 0.95, 0.025 ] )
 	with center:
-		if not feature_engineering:
-			st.subheader( cfg.MODE[ 'Classification Models' ] )
+		st.subheader( cfg.MODE[ 'Classification Models' ] )
 		st.caption( 'Predictive Models for Categorical, Discrete-Values' )
 		st.divider( )
 		
@@ -6047,15 +5591,9 @@ elif mode == 'Classification Models':
 				else:
 					df_working = df_original.copy( )
 				
-				clear_keys( [ f'preprocessing_{mode}_{name}'
-					for name in ( 'features', 'target', 'columns' ) ] )
-				st.session_state.pop( 'model_preprocessing', None )
-				preprocessing_steps = [ ]
 				st.session_state[ 'features' ] = features.copy( )
 				st.session_state[ 'targets' ] = [ targets ] if targets else [ ]
-				st.session_state[ 'feature_engineering_working_targets' ] = st.session_state[ 'targets' ].copy( )
 				st.session_state[ 'df_working' ] = df_working.copy( )
-				st.session_state[ 'df_processed' ] = df_working.copy( )
 				commit_frame( df_working )
 				st.success( 'Working Dataset Created!' )
 		
@@ -6063,22 +5601,15 @@ elif mode == 'Classification Models':
 		with sel_b2:
 			if st.button( 'Reset Working Dataset', icon='🔁', key='classification_reset_to_original',
 					use_container_width=True ):
-				st.session_state.pop( 'model_preprocessing', None )
-				preprocessing_steps = [ ]
-				st.session_state.pop( 'feature_engineering_working_targets', None )
 				st.session_state[ 'features' ] = [ ]
 				st.session_state[ 'targets' ] = [ ]
 				st.session_state[ 'df_working' ] = pd.DataFrame( )
-				st.session_state[ 'df_processed' ] = pd.DataFrame( )
 				df_working = None
 				df_processed = None
 				st.success( 'Reset to Original' )
 				st.rerun( )
 		
 		blue_divider( )
-		if feature_engineering and not has_loaded_dataset( df_working ):
-			st.info( 'Select classification features and a target, then create the working dataset.' )
-			st.stop( )
 		if df_working is None:
 			st.stop( )
 		st.markdown( '##### Working Data' )
@@ -6086,6 +5617,11 @@ elif mode == 'Classification Models':
 		st.caption( f'Samples: {len( df_working ):,} | Feautres: {len( df_working.columns ):,}' )
 		render_data_editor( df_working, key='classification_working_data' )
 		
+		# -----------------------------------------------------------------
+		# Data Processing
+		# -----------------------------------------------------------------
+		blue_divider( )
+		st.markdown( '##### Feature-Engineering' )
 		
 		def has_classification_frame( df_frame: object ) -> bool:
 			"""Determine whether an object contains usable classification data.
@@ -6385,1521 +5921,1496 @@ elif mode == 'Classification Models':
 			clear_classification_processed_state( )
 		
 		st.session_state[ 'classification_processing_source_signature' ] = source_signature
-		if feature_engineering:
-			blue_divider( )
-			feature_c1, feature_c2 = st.columns( [ 0.50, 0.50 ], border=True )
-			with feature_c1:
-				with st.expander( label='Data Scaling', icon='⚖️', key='classification_scalers' ):
-
-					with st.expander( 'Standard Scaler', expanded=False ):
-						st.caption( 'Scaler Description', width='stretch', text_alignment='left',
-							help=cfg.STANDARD_SCALER )
-
-						options = get_classification_columns( numeric_only=True )
-						prune_classification_multiselect( 'classification_standard_scaler_cols',
-							options )
-						columns = st.multiselect( 'Columns', options=options,
-							key='classification_standard_scaler_cols' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', use_container_width=True,
-									key='classification_standard_scaler_apply' ):
-								df_input = get_classification_pipeline_frame( )
-								columns = get_valid_classification_columns( columns, df_input )
-								if require_classification_columns( columns, 'Standard Scaler' ):
-									scaler = StandardScaler( )
-									df_output = df_input.copy( )
-									result = scaler.fit_transform(
-										get_numeric_classification_subset( df_input,
-											columns ).to_numpy( ) )
-									df_output[ columns ] = result
-									commit_classification_processed_frame( df_input, df_output,
-										columns,
-										True )
-									st.success( 'Standard Scaler applied.' )
-									st.rerun( )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_standard_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
+		feature_c1, feature_c2 = st.columns( [ 0.50, 0.50 ], border=True )
+		with feature_c1:
+			with st.expander( label='Data Scaling', icon='⚖️', key='classification_scalers' ):
+				
+				with st.expander( 'Standard Scaler', expanded=False ):
+					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
+						help=cfg.STANDARD_SCALER )
+					
+					options = get_classification_columns( numeric_only=True )
+					prune_classification_multiselect( 'classification_standard_scaler_cols',
+						options )
+					columns = st.multiselect( 'Columns', options=options,
+						key='classification_standard_scaler_cols' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', use_container_width=True,
+								key='classification_standard_scaler_apply' ):
+							df_input = get_classification_pipeline_frame( )
+							columns = get_valid_classification_columns( columns, df_input )
+							if require_classification_columns( columns, 'Standard Scaler' ):
+								scaler = StandardScaler( )
+								df_output = df_input.copy( )
+								result = scaler.fit_transform(
+									get_numeric_classification_subset( df_input,
+										columns ).to_numpy( ) )
+								df_output[ columns ] = result
+								commit_classification_processed_frame( df_input, df_output,
+									columns,
+									True )
+								st.success( 'Standard Scaler applied.' )
 								st.rerun( )
-
-					with st.expander( 'Min-Max Scaler', expanded=False ):
-						st.caption( 'Scaler Description', width='stretch', text_alignment='left',
-							help=cfg.MINMAX_SCALER )
-
-						options = get_classification_columns( numeric_only=True )
-						prune_classification_multiselect( 'classification_minmax_scaler_cols',
-							options )
-						scale_cols = st.multiselect( 'Columns', options=options,
-							key='classification_minmax_scaler_cols' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='classification_minmax_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								scale_cols = get_valid_classification_columns( scale_cols, df_input )
-								if require_classification_columns( scale_cols, 'Min-Max Scaler' ):
-									scaler = MinMaxScaler( )
-									df_output = df_input.copy( )
-									result = scaler.fit_transform(
-										get_numeric_classification_subset( df_input,
-											scale_cols ).to_numpy( ) )
-									df_output[ scale_cols ] = result
-									commit_classification_processed_frame( df_input, df_output,
-										scale_cols, True )
-									st.success( 'Min-Max Scaler applied.' )
-									st.rerun( )
-
-						with a2:
-							if st.button( label='Reset', icon='🔄',
-									key='classification_minmax_scaler_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_standard_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Min-Max Scaler', expanded=False ):
+					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
+						help=cfg.MINMAX_SCALER )
+					
+					options = get_classification_columns( numeric_only=True )
+					prune_classification_multiselect( 'classification_minmax_scaler_cols',
+						options )
+					scale_cols = st.multiselect( 'Columns', options=options,
+						key='classification_minmax_scaler_cols' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='classification_minmax_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							scale_cols = get_valid_classification_columns( scale_cols, df_input )
+							if require_classification_columns( scale_cols, 'Min-Max Scaler' ):
+								scaler = MinMaxScaler( )
+								df_output = df_input.copy( )
+								result = scaler.fit_transform(
+									get_numeric_classification_subset( df_input,
+										scale_cols ).to_numpy( ) )
+								df_output[ scale_cols ] = result
+								commit_classification_processed_frame( df_input, df_output,
+									scale_cols, True )
+								st.success( 'Min-Max Scaler applied.' )
 								st.rerun( )
-
-					with st.expander( 'Robust Scaler', expanded=False ):
-						st.caption( 'Scaler Description', width='stretch', text_alignment='left',
-							help=cfg.ROBUST_SCALER )
-
-						options = get_classification_columns( numeric_only=True )
-						prune_classification_multiselect( 'classification_robust_scaler_cols',
-							options )
-						scale_cols = st.multiselect( 'Columns', options=options,
-							key='classification_robust_scaler_cols' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='classification_robust_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								scale_cols = get_valid_classification_columns( scale_cols, df_input )
-								if require_classification_columns( scale_cols, 'Robust Scaler' ):
-									scaler = RobustScaler( )
-									df_output = df_input.copy( )
-									result = scaler.fit_transform(
-										get_numeric_classification_subset( df_input,
-											scale_cols ).to_numpy( ) )
-									df_output[ scale_cols ] = result
-									commit_classification_processed_frame( df_input, df_output,
-										scale_cols, True )
-									st.success( 'Robust Scaler applied.' )
-									st.rerun( )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_robust_scaler_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔄',
+								key='classification_minmax_scaler_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Robust Scaler', expanded=False ):
+					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
+						help=cfg.ROBUST_SCALER )
+					
+					options = get_classification_columns( numeric_only=True )
+					prune_classification_multiselect( 'classification_robust_scaler_cols',
+						options )
+					scale_cols = st.multiselect( 'Columns', options=options,
+						key='classification_robust_scaler_cols' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='classification_robust_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							scale_cols = get_valid_classification_columns( scale_cols, df_input )
+							if require_classification_columns( scale_cols, 'Robust Scaler' ):
+								scaler = RobustScaler( )
+								df_output = df_input.copy( )
+								result = scaler.fit_transform(
+									get_numeric_classification_subset( df_input,
+										scale_cols ).to_numpy( ) )
+								df_output[ scale_cols ] = result
+								commit_classification_processed_frame( df_input, df_output,
+									scale_cols, True )
+								st.success( 'Robust Scaler applied.' )
 								st.rerun( )
-
-					with st.expander( 'Normal Scaler', expanded=False ):
-						st.caption( 'Scaler Description', width='stretch', text_alignment='left',
-							help=cfg.NORMAL_SCALER )
-
-						options = get_classification_columns( numeric_only=True )
-						prune_classification_multiselect( 'classification_normal_scaler_cols',
-							options )
-						scale_cols = st.multiselect( 'Columns', options=options,
-							key='classification_normal_scaler_cols' )
-
-						norm = st.selectbox( 'Norm', options=[ 'l1', 'l2', 'max' ], index=1,
-							key='classification_normal_scaler_norm' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='classification_normal_scaler_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								scale_cols = get_valid_classification_columns( scale_cols, df_input )
-								if require_classification_columns( scale_cols, 'Normal Scaler' ):
-									scaler = NormalScaler( norm=norm )
-									df_output = df_input.copy( )
-									result = scaler.fit_transform(
-										get_numeric_classification_subset( df_input,
-											scale_cols ).to_numpy( ) )
-									df_output[ scale_cols ] = result
-									commit_classification_processed_frame( df_input, df_output,
-										scale_cols, True )
-									st.success( 'NormalScaler applied.' )
-									st.rerun( )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_normal_scaler_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_robust_scaler_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Normal Scaler', expanded=False ):
+					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
+						help=cfg.NORMAL_SCALER )
+					
+					options = get_classification_columns( numeric_only=True )
+					prune_classification_multiselect( 'classification_normal_scaler_cols',
+						options )
+					scale_cols = st.multiselect( 'Columns', options=options,
+						key='classification_normal_scaler_cols' )
+					
+					norm = st.selectbox( 'Norm', options=[ 'l1', 'l2', 'max' ], index=1,
+						key='classification_normal_scaler_norm' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='classification_normal_scaler_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							scale_cols = get_valid_classification_columns( scale_cols, df_input )
+							if require_classification_columns( scale_cols, 'Normal Scaler' ):
+								scaler = NormalScaler( norm=norm )
+								df_output = df_input.copy( )
+								result = scaler.fit_transform(
+									get_numeric_classification_subset( df_input,
+										scale_cols ).to_numpy( ) )
+								df_output[ scale_cols ] = result
+								commit_classification_processed_frame( df_input, df_output,
+									scale_cols, True )
+								st.success( 'NormalScaler applied.' )
 								st.rerun( )
-
-					with st.expander( 'Max-Absolute Scaler', expanded=False ):
-						st.caption( 'Scaler Description', width='stretch', text_alignment='left',
-							help=cfg.MAXABS_SCALER )
-
-						options = get_classification_columns( numeric_only=True )
-						prune_classification_multiselect( 'classification_maxabs_scaler_cols',
-							options )
-						scale_cols = st.multiselect( 'Columns', options=options,
-							key='classification_maxabs_scaler_cols' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='classification_maxabs_scaler_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								scale_cols = get_valid_classification_columns( scale_cols, df_input )
-								if require_classification_columns( scale_cols, 'Max-Absolute Scaler' ):
-									scaler = MaxAbsScaler( )
-									df_output = df_input.copy( )
-									result = scaler.fit_transform(
-										get_numeric_classification_subset( df_input,
-											scale_cols ).to_numpy( ) )
-									df_output[ scale_cols ] = result
-									commit_classification_processed_frame( df_input, df_output,
-										scale_cols, True )
-									st.success( 'MaxAbsScaler applied.' )
-									st.rerun( )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_maxabs_scaler_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_normal_scaler_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Max-Absolute Scaler', expanded=False ):
+					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
+						help=cfg.MAXABS_SCALER )
+					
+					options = get_classification_columns( numeric_only=True )
+					prune_classification_multiselect( 'classification_maxabs_scaler_cols',
+						options )
+					scale_cols = st.multiselect( 'Columns', options=options,
+						key='classification_maxabs_scaler_cols' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='classification_maxabs_scaler_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							scale_cols = get_valid_classification_columns( scale_cols, df_input )
+							if require_classification_columns( scale_cols, 'Max-Absolute Scaler' ):
+								scaler = MaxAbsScaler( )
+								df_output = df_input.copy( )
+								result = scaler.fit_transform(
+									get_numeric_classification_subset( df_input,
+										scale_cols ).to_numpy( ) )
+								df_output[ scale_cols ] = result
+								commit_classification_processed_frame( df_input, df_output,
+									scale_cols, True )
+								st.success( 'MaxAbsScaler applied.' )
 								st.rerun( )
-
-				with st.expander( label='Data Imputation', icon='🧹', key='classification_imputers' ):
-
-					with st.expander( 'Mean Imputer', expanded=False ):
-						st.caption( 'Imputer Description', width='stretch', text_alignment='left',
-							help=cfg.MEAN_IMPUTER )
-
-						options = get_classification_columns( numeric_only=True )
-						prune_classification_multiselect( 'classification_mean_imputer_cols', options )
-						impute_cols = st.multiselect( 'Columns', options=options,
-							key='classification_mean_imputer_cols' )
-
-						add_indicator = st.checkbox( 'Add Indicator Columns', value=False,
-							key='classification_mean_imputer_indicator' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='classification_mean_imputer_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								impute_cols = get_valid_classification_columns( impute_cols, df_input )
-								if require_classification_columns( impute_cols, 'Mean Imputer' ):
-									imputer = MeanImputer( strategy='mean',
-										add_indicator=add_indicator )
-									result = imputer.fit_transform(
-										get_numeric_classification_subset( df_input,
-											impute_cols ).to_numpy( ) )
-
-									df_output = replace_columns( df_input, impute_cols, result,
-										'mean_imputer' )
-									commit_classification_processed_frame( df_input, df_output,
-										impute_cols, not bool( add_indicator ) )
-									st.success( 'MeanImputer applied.' )
-									st.rerun( )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_mean_imputer_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_maxabs_scaler_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+			
+			with st.expander( label='Data Imputation', icon='🧹', key='classification_imputers' ):
+				
+				with st.expander( 'Mean Imputer', expanded=False ):
+					st.caption( 'Imputer Description', width='stretch', text_alignment='left',
+						help=cfg.MEAN_IMPUTER )
+					
+					options = get_classification_columns( numeric_only=True )
+					prune_classification_multiselect( 'classification_mean_imputer_cols', options )
+					impute_cols = st.multiselect( 'Columns', options=options,
+						key='classification_mean_imputer_cols' )
+					
+					add_indicator = st.checkbox( 'Add Indicator Columns', value=False,
+						key='classification_mean_imputer_indicator' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='classification_mean_imputer_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							impute_cols = get_valid_classification_columns( impute_cols, df_input )
+							if require_classification_columns( impute_cols, 'Mean Imputer' ):
+								imputer = MeanImputer( strategy='mean',
+									add_indicator=add_indicator )
+								result = imputer.fit_transform(
+									get_numeric_classification_subset( df_input,
+										impute_cols ).to_numpy( ) )
+								
+								df_output = replace_columns( df_input, impute_cols, result,
+									'mean_imputer' )
+								commit_classification_processed_frame( df_input, df_output,
+									impute_cols, not bool( add_indicator ) )
+								st.success( 'MeanImputer applied.' )
 								st.rerun( )
-
-					with st.expander( 'Nearest Neighbor Imputer', expanded=False ):
-						st.caption( 'Imputer Description', width='stretch', text_alignment='left',
-							help=cfg.NEAREST_NEIGHBOR_IMPUTER )
-
-						options = get_classification_columns( numeric_only=True )
-						prune_classification_multiselect( 'classification_nearest_imputer_cols',
-							options )
-						impute_cols = st.multiselect( 'Columns', options=options,
-							key='classification_nearest_imputer_cols' )
-
-						neighbors = st.number_input( 'Neighbors', min_value=1, value=5, step=1,
-							key='classification_nearest_imputer_neighbors' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='classification_nearest_imputer_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								impute_cols = get_valid_classification_columns( impute_cols, df_input )
-								if require_classification_columns( impute_cols,
-										'Nearest Neighbor Imputer' ):
-									imputer = NearestImputer( neighbors=int( neighbors ) )
-									result = imputer.fit_transform(
-										get_numeric_classification_subset( df_input,
-											impute_cols ).to_numpy( ) )
-
-									df_output = replace_columns( df_input, impute_cols, result,
-										'nearest_imputer' )
-									commit_classification_processed_frame( df_input, df_output,
-										impute_cols, True )
-									st.success( 'Nearest Imputer applied.' )
-									st.rerun( )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_nearest_imputer_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_mean_imputer_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Nearest Neighbor Imputer', expanded=False ):
+					st.caption( 'Imputer Description', width='stretch', text_alignment='left',
+						help=cfg.NEAREST_NEIGHBOR_IMPUTER )
+					
+					options = get_classification_columns( numeric_only=True )
+					prune_classification_multiselect( 'classification_nearest_imputer_cols',
+						options )
+					impute_cols = st.multiselect( 'Columns', options=options,
+						key='classification_nearest_imputer_cols' )
+					
+					neighbors = st.number_input( 'Neighbors', min_value=1, value=5, step=1,
+						key='classification_nearest_imputer_neighbors' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='classification_nearest_imputer_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							impute_cols = get_valid_classification_columns( impute_cols, df_input )
+							if require_classification_columns( impute_cols,
+									'Nearest Neighbor Imputer' ):
+								imputer = NearestImputer( neighbors=int( neighbors ) )
+								result = imputer.fit_transform(
+									get_numeric_classification_subset( df_input,
+										impute_cols ).to_numpy( ) )
+								
+								df_output = replace_columns( df_input, impute_cols, result,
+									'nearest_imputer' )
+								commit_classification_processed_frame( df_input, df_output,
+									impute_cols, True )
+								st.success( 'Nearest Imputer applied.' )
 								st.rerun( )
-
-					with st.expander( 'Iterative Imputer', expanded=False ):
-						st.caption( 'Imputer Description', width='stretch', text_alignment='left',
-							help=cfg.ITERATIVE_IMPUTER )
-
-						options = get_classification_columns( numeric_only=True )
-						prune_classification_multiselect( 'classification_iterative_imputer_cols',
-							options )
-						impute_cols = st.multiselect( 'Columns', options=options,
-							key='classification_iterative_imputer_cols' )
-
-						max_iter = st.number_input( 'Max Iterations', min_value=1, value=10, step=1,
-							key='classification_iterative_imputer_max_iter' )
-
-						random_state = st.number_input( 'Random State', min_value=0, value=0, step=1,
-							key='classification_iterative_imputer_random_state' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( 'Apply Iterative Imputer', icon='✔️',
-									key='classification_iterative_imputer_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								impute_cols = get_valid_classification_columns( impute_cols, df_input )
-								if require_classification_columns( impute_cols, 'Iterative Imputer' ):
-									imputer = IterativeImputer( max_iter=int( max_iter ),
-										random_state=int( random_state ) )
-									result = imputer.fit_transform(
-										get_numeric_classification_subset( df_input,
-											impute_cols ).to_numpy( ) )
-
-									df_output = replace_columns( df_input, impute_cols, result,
-										'iterative_imputer' )
-									commit_classification_processed_frame( df_input, df_output,
-										impute_cols, True )
-									st.success( 'Iterative Imputer applied.' )
-									st.rerun( )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_iterative_imputer_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_nearest_imputer_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Iterative Imputer', expanded=False ):
+					st.caption( 'Imputer Description', width='stretch', text_alignment='left',
+						help=cfg.ITERATIVE_IMPUTER )
+					
+					options = get_classification_columns( numeric_only=True )
+					prune_classification_multiselect( 'classification_iterative_imputer_cols',
+						options )
+					impute_cols = st.multiselect( 'Columns', options=options,
+						key='classification_iterative_imputer_cols' )
+					
+					max_iter = st.number_input( 'Max Iterations', min_value=1, value=10, step=1,
+						key='classification_iterative_imputer_max_iter' )
+					
+					random_state = st.number_input( 'Random State', min_value=0, value=0, step=1,
+						key='classification_iterative_imputer_random_state' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( 'Apply Iterative Imputer', icon='✔️',
+								key='classification_iterative_imputer_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							impute_cols = get_valid_classification_columns( impute_cols, df_input )
+							if require_classification_columns( impute_cols, 'Iterative Imputer' ):
+								imputer = IterativeImputer( max_iter=int( max_iter ),
+									random_state=int( random_state ) )
+								result = imputer.fit_transform(
+									get_numeric_classification_subset( df_input,
+										impute_cols ).to_numpy( ) )
+								
+								df_output = replace_columns( df_input, impute_cols, result,
+									'iterative_imputer' )
+								commit_classification_processed_frame( df_input, df_output,
+									impute_cols, True )
+								st.success( 'Iterative Imputer applied.' )
 								st.rerun( )
-
-					with st.expander( 'Simple Imputer', expanded=False ):
-						st.caption( 'Imputer Description', width='stretch', text_alignment='left',
-							help=cfg.SIMPLE_IMPUTER )
-
-						options = get_classification_columns( )
-						prune_classification_multiselect( 'classification_simple_imputer_cols',
-							options )
-						impute_cols = st.multiselect( 'Columns', options=options,
-							key='classification_simple_imputer_cols' )
-
-						strategy = st.selectbox( 'Strategy',
-							options=[ 'mean', 'median', 'most_frequent', 'constant' ],
-							key='classification_simple_imputer_strategy' )
-
-						fill_value = st.text_input( 'Fill Value', value='0.0',
-							key='classification_simple_imputer_fill_value' )
-
-						add_indicator = st.checkbox( 'Add Indicator Columns', value=False,
-							key='classification_simple_imputer_indicator' )
-
-						keep_empty_features = st.checkbox( 'Keep Empty Features', value=False,
-							key='classification_simple_imputer_keep_empty' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( 'Apply SimpleImputer', icon='✔️',
-									key='classification_simpleimputer_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								impute_cols = get_valid_classification_columns( impute_cols, df_input )
-								if require_classification_columns( impute_cols, 'Simple Imputer' ):
-									if strategy in [ 'mean', 'median' ]:
-										df_values = get_numeric_classification_subset( df_input,
-											impute_cols )
-										fill_object: object = 0.0
-									else:
-										df_values = df_input[ impute_cols ].copy( )
-										fill_object = fill_value
-
-									imputer = SimpleImputer( strategy=strategy, fill_value=fill_object,
-										add_indicator=add_indicator,
-										keep_empty_features=keep_empty_features )
-
-									result = imputer.fit_transform( df_values.to_numpy( ) )
-									df_output = replace_columns( df_input, impute_cols, result,
-										'simple_imputer' )
-									commit_classification_processed_frame( df_input, df_output,
-										impute_cols, not bool( add_indicator ) )
-									st.success( 'Simple Imputer Applied' )
-									st.rerun( )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_simple_imputer_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_iterative_imputer_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Simple Imputer', expanded=False ):
+					st.caption( 'Imputer Description', width='stretch', text_alignment='left',
+						help=cfg.SIMPLE_IMPUTER )
+					
+					options = get_classification_columns( )
+					prune_classification_multiselect( 'classification_simple_imputer_cols',
+						options )
+					impute_cols = st.multiselect( 'Columns', options=options,
+						key='classification_simple_imputer_cols' )
+					
+					strategy = st.selectbox( 'Strategy',
+						options=[ 'mean', 'median', 'most_frequent', 'constant' ],
+						key='classification_simple_imputer_strategy' )
+					
+					fill_value = st.text_input( 'Fill Value', value='0.0',
+						key='classification_simple_imputer_fill_value' )
+					
+					add_indicator = st.checkbox( 'Add Indicator Columns', value=False,
+						key='classification_simple_imputer_indicator' )
+					
+					keep_empty_features = st.checkbox( 'Keep Empty Features', value=False,
+						key='classification_simple_imputer_keep_empty' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( 'Apply SimpleImputer', icon='✔️',
+								key='classification_simpleimputer_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							impute_cols = get_valid_classification_columns( impute_cols, df_input )
+							if require_classification_columns( impute_cols, 'Simple Imputer' ):
+								if strategy in [ 'mean', 'median' ]:
+									df_values = get_numeric_classification_subset( df_input,
+										impute_cols )
+									fill_object: object = 0.0
+								else:
+									df_values = df_input[ impute_cols ].copy( )
+									fill_object = fill_value
+								
+								imputer = SimpleImputer( strategy=strategy, fill_value=fill_object,
+									add_indicator=add_indicator,
+									keep_empty_features=keep_empty_features )
+								
+								result = imputer.fit_transform( df_values.to_numpy( ) )
+								df_output = replace_columns( df_input, impute_cols, result,
+									'simple_imputer' )
+								commit_classification_processed_frame( df_input, df_output,
+									impute_cols, not bool( add_indicator ) )
+								st.success( 'Simple Imputer Applied' )
 								st.rerun( )
-
-				with st.expander( label='Data Encoding', icon='🔣', key='classification_encoders' ):
-
-					with st.expander( 'One-Hot Encoder', expanded=False ):
-						st.caption( 'Encoder Description', width='stretch', text_alignment='left',
-							help=cfg.ONEHOT_ENCODER )
-
-						options = get_classification_columns( categorical_only=True )
-						prune_classification_multiselect( 'classification_onehot_cols', options )
-						encode_cols = st.multiselect( 'Columns', options=options,
-							key='classification_onehot_cols' )
-
-						sparse = st.checkbox( 'Sparse Output', value=False,
-							key='classification_onehot_sparse' )
-
-						unknown = st.selectbox( 'Unknown Category Handling',
-							options=[ 'ignore', 'error' ], index=0,
-							key='classification_onehot_unknown' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='classification_onehot_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								encode_cols = get_valid_classification_columns( encode_cols, df_input )
-								if require_classification_columns( encode_cols, 'One-Hot Encoder' ):
-									encoder = OneHotEncoder( sparse=bool( sparse ), unknown=unknown )
-									result = encoder.fit_transform(
-										df_input[ encode_cols ].fillna( '' ).astype( str ).to_numpy(
-
-										) )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_simple_imputer_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+			
+			with st.expander( label='Data Encoding', icon='🔣', key='classification_encoders' ):
+				
+				with st.expander( 'One-Hot Encoder', expanded=False ):
+					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
+						help=cfg.ONEHOT_ENCODER )
+					
+					options = get_classification_columns( categorical_only=True )
+					prune_classification_multiselect( 'classification_onehot_cols', options )
+					encode_cols = st.multiselect( 'Columns', options=options,
+						key='classification_onehot_cols' )
+					
+					sparse = st.checkbox( 'Sparse Output', value=False,
+						key='classification_onehot_sparse' )
+					
+					unknown = st.selectbox( 'Unknown Category Handling',
+						options=[ 'ignore', 'error' ], index=0,
+						key='classification_onehot_unknown' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='classification_onehot_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							encode_cols = get_valid_classification_columns( encode_cols, df_input )
+							if require_classification_columns( encode_cols, 'One-Hot Encoder' ):
+								encoder = OneHotEncoder( sparse=bool( sparse ), unknown=unknown )
+								result = encoder.fit_transform(
+									df_input[ encode_cols ].fillna( '' ).astype( str ).to_numpy(
+									
+									) )
+								df_output = replace_columns( df_input, encode_cols, result,
+									'onehot' )
+								commit_classification_processed_frame( df_input, df_output,
+									encode_cols, False )
+								st.success( 'One-Hot Encoder applied.' )
+								st.rerun( )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='classification_onehot_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Ordinal Encoder', expanded=False ):
+					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
+						help=cfg.ORDINAL_ENCODER )
+					
+					options = get_classification_columns( categorical_only=True )
+					prune_classification_multiselect( 'classification_ordinal_cols', options )
+					encode_cols = st.multiselect( 'Columns', options=options,
+						key='classification_ordinal_cols' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='classification_ordinal_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							encode_cols = get_valid_classification_columns( encode_cols, df_input )
+							if require_classification_columns( encode_cols, 'Ordinal Encoder' ):
+								encoder = OrdinalEncoder( )
+								df_output = df_input.copy( )
+								result = encoder.fit_transform(
+									df_output[ encode_cols ].fillna( '' ).astype(
+										str ).to_numpy( ) )
+								df_output[ encode_cols ] = result
+								commit_classification_processed_frame( df_input, df_output,
+									encode_cols, True )
+								st.success( 'Ordinal Encoder Applied.' )
+								st.rerun( )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='classification_ordinal_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Label Encoder', expanded=False ):
+					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
+						help=cfg.LABEL_ENCODER )
+					
+					options = get_classification_columns( )
+					prune_classification_selectbox( 'classification_label_encoder_col', options )
+					target_col = st.selectbox( 'Column', options=options,
+						key='classification_label_encoder_col' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='classification_label_encoder_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							if target_col and target_col in df_input.columns:
+								encoder = LabelEncoder( )
+								df_output = df_input.copy( )
+								result = encoder.fit_transform(
+									df_output[ target_col ].fillna( '' ).astype( str ).to_numpy(
+									
+									) )
+								df_output[ target_col ] = result
+								commit_classification_processed_frame( df_input, df_output,
+									[ target_col ], True )
+								st.success( 'Label Encoder Applied.' )
+								st.rerun( )
+							else:
+								st.warning( 'Select an available column for Label Encoder.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_label_encoder_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Target Encoder', expanded=False ):
+					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
+						help=cfg.TARGET_ENCODER )
+					
+					options = get_classification_columns( )
+					prune_classification_multiselect( 'classification_target_encoder_cols',
+						options )
+					encode_cols = st.multiselect( 'Categorical Feature Columns', options=options,
+						key='classification_target_encoder_cols' )
+					
+					prune_classification_selectbox( 'classification_target_encoder_target_col',
+						options )
+					target_col = st.selectbox( 'Target Column', options=options,
+						key='classification_target_encoder_target_col' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='classification_target_encoder_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							encode_cols = get_valid_classification_columns( encode_cols, df_input )
+							if require_classification_columns( encode_cols, 'Target Encoder' ):
+								if target_col and target_col in df_input.columns:
+									encoder = TargetEncoder( )
+									X_enc = df_input[ encode_cols ].fillna( '' ).astype(
+										str ).to_numpy( )
+									y_enc = df_input[ target_col ].to_numpy( )
+									result = encoder.fit_transform( X_enc, y_enc )
 									df_output = replace_columns( df_input, encode_cols, result,
-										'onehot' )
+										'target_encoder' )
 									commit_classification_processed_frame( df_input, df_output,
 										encode_cols, False )
-									st.success( 'One-Hot Encoder applied.' )
-									st.rerun( )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='classification_onehot_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
-								st.rerun( )
-
-					with st.expander( 'Ordinal Encoder', expanded=False ):
-						st.caption( 'Encoder Description', width='stretch', text_alignment='left',
-							help=cfg.ORDINAL_ENCODER )
-
-						options = get_classification_columns( categorical_only=True )
-						prune_classification_multiselect( 'classification_ordinal_cols', options )
-						encode_cols = st.multiselect( 'Columns', options=options,
-							key='classification_ordinal_cols' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='classification_ordinal_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								encode_cols = get_valid_classification_columns( encode_cols, df_input )
-								if require_classification_columns( encode_cols, 'Ordinal Encoder' ):
-									encoder = OrdinalEncoder( )
-									df_output = df_input.copy( )
-									result = encoder.fit_transform(
-										df_output[ encode_cols ].fillna( '' ).astype(
-											str ).to_numpy( ) )
-									df_output[ encode_cols ] = result
-									commit_classification_processed_frame( df_input, df_output,
-										encode_cols, True )
-									st.success( 'Ordinal Encoder Applied.' )
-									st.rerun( )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='classification_ordinal_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
-								st.rerun( )
-
-					with st.expander( 'Label Encoder', expanded=False ):
-						st.caption( 'Encoder Description', width='stretch', text_alignment='left',
-							help=cfg.LABEL_ENCODER )
-
-						options = get_classification_columns( )
-						prune_classification_selectbox( 'classification_label_encoder_col', options )
-						target_col = st.selectbox( 'Column', options=options,
-							key='classification_label_encoder_col' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='classification_label_encoder_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								if target_col and target_col in df_input.columns:
-									encoder = LabelEncoder( )
-									df_output = df_input.copy( )
-									result = encoder.fit_transform(
-										df_output[ target_col ].fillna( '' ).astype( str ).to_numpy(
-
-										) )
-									df_output[ target_col ] = result
-									commit_classification_processed_frame( df_input, df_output,
-										[ target_col ], True )
-									st.success( 'Label Encoder Applied.' )
-									st.rerun( )
-								else:
-									st.warning( 'Select an available column for Label Encoder.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_label_encoder_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
-								st.rerun( )
-
-					with st.expander( 'Target Encoder', expanded=False ):
-						st.caption( 'Encoder Description', width='stretch', text_alignment='left',
-							help=cfg.TARGET_ENCODER )
-
-						options = get_classification_columns( )
-						prune_classification_multiselect( 'classification_target_encoder_cols',
-							options )
-						encode_cols = st.multiselect( 'Categorical Feature Columns', options=options,
-							key='classification_target_encoder_cols' )
-
-						prune_classification_selectbox( 'classification_target_encoder_target_col',
-							options )
-						target_col = st.selectbox( 'Target Column', options=options,
-							key='classification_target_encoder_target_col' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='classification_target_encoder_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								encode_cols = get_valid_classification_columns( encode_cols, df_input )
-								if require_classification_columns( encode_cols, 'Target Encoder' ):
-									if target_col and target_col in df_input.columns:
-										encoder = TargetEncoder( )
-										X_enc = df_input[ encode_cols ].fillna( '' ).astype(
-											str ).to_numpy( )
-										y_enc = df_input[ target_col ].to_numpy( )
-										result = encoder.fit_transform( X_enc, y_enc )
-										df_output = replace_columns( df_input, encode_cols, result,
-											'target_encoder' )
-										commit_classification_processed_frame( df_input, df_output,
-											encode_cols, False )
-										st.success( 'Target Encoder Applied.' )
-										st.rerun( )
-									else:
-										st.warning(
-											'Select an available target column for Target Encoder.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_target_encoder_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
-								st.rerun( )
-
-					with st.expander( 'Polynomial Features', expanded=False ):
-						st.caption( 'Encoder Description', width='stretch', text_alignment='left',
-							help=cfg.POLYNOMIAL_FEATURES )
-
-						options = get_classification_columns( numeric_only=True )
-						prune_classification_multiselect( 'classification_polynomial_cols', options )
-						poly_cols = st.multiselect( 'Columns', options=options,
-							key='classification_polynomial_cols' )
-
-						degree = st.slider( 'Degree', min_value=2, max_value=4, value=2,
-							key='classification_polynomial_degree' )
-
-						interaction = st.checkbox( 'Interaction Only', value=True,
-							key='classification_polynomial_interaction' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='classification_polynomial_apply', use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								poly_cols = get_valid_classification_columns( poly_cols, df_input )
-								if require_classification_columns( poly_cols, 'Polynomial Features' ):
-									encoder = PolynomialFeatures( degree=int( degree ),
-										interaction=bool( interaction ) )
-									result = encoder.fit_transform(
-										get_numeric_classification_subset( df_input,
-											poly_cols ).to_numpy( ) )
-									df_output = replace_columns( df_input, poly_cols, result,
-										'polynomial' )
-									commit_classification_processed_frame( df_input, df_output,
-										poly_cols, False )
-									st.success( 'PolynomialFeatures applied.' )
-									st.rerun( )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_polynomial_reset', use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
-								st.rerun( )
-
-			with feature_c2:
-				with st.expander( label='Data Transformation', icon='⚡',
-						key='classification_transformers' ):
-
-					with st.expander( 'Binarizer', expanded=False ):
-						st.caption( 'Transformer Description', width='stretch', text_alignment='left',
-							help=cfg.BINARIZER )
-
-						options = get_classification_columns( numeric_only=True )
-						prune_classification_multiselect( 'classification_binarizer_cols', options )
-						transform_cols = st.multiselect( 'Columns', options=options,
-							key='classification_binarizer_cols' )
-
-						threshold = st.number_input( 'Threshold', value=0.0, step=0.1,
-							key='classification_binarizer_threshold' )
-
-						copy = st.checkbox( 'Copy', value=True, key='classification_binarizer_copy' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( 'Apply Binarizer', key='classification_binarizer_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								transform_cols = get_valid_classification_columns( transform_cols,
-									df_input )
-								if require_classification_columns( transform_cols, 'Binarizer' ):
-									transformer = Binarizer( threshold=float( threshold ),
-										copy=bool( copy ) )
-									df_output = df_input.copy( )
-									result = transformer.fit_transform(
-										get_numeric_classification_subset( df_input,
-											transform_cols ).to_numpy( ) )
-									df_output[ transform_cols ] = result
-									commit_classification_processed_frame( df_input, df_output,
-										transform_cols, True )
-									st.success( 'Binarizer applied.' )
-									st.rerun( )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_binarizer_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
-								st.rerun( )
-
-					with st.expander( 'Label Binarizer', expanded=False ):
-						st.caption( 'Transformer Description', width='stretch', text_alignment='left',
-							help=cfg.LABEL_BINARIZER )
-
-						options = get_classification_columns( )
-						prune_classification_selectbox( 'classification_label_binarizer_col', options )
-						target_col = st.selectbox( 'Column', options=options,
-							key='classification_label_binarizer_col' )
-
-						pos_label = st.number_input( 'Positive Label', value=1, step=1,
-							key='classification_label_binarizer_pos' )
-
-						neg_label = st.number_input( 'Negative Label', value=0, step=1,
-							key='classification_label_binarizer_neg' )
-
-						sparse_output = st.checkbox( 'Sparse Output', value=False,
-							key='classification_label_binarizer_sparse' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( 'Apply LabelBinarizer',
-									key='classification_lblbinarizer_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								if target_col and target_col in df_input.columns:
-									transformer = LabelBinarizer( pos_label=int( pos_label ),
-										neg_label=int( neg_label ),
-										sparse_output=bool( sparse_output ) )
-									result = transformer.fit_transform(
-										df_input[ target_col ].fillna( '' ).astype( str ).to_numpy( ) )
-									df_output = replace_columns( df_input, [ target_col ], result,
-										'label_binarizer' )
-									preserve_name = np.asarray( result ).ndim == 1
-									commit_classification_processed_frame( df_input, df_output,
-										[ target_col ], preserve_name )
-									st.success( 'Label Binarizer Applied.' )
-									st.rerun( )
-								else:
-									st.warning( 'Select an available column for Label Binarizer.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_lblbinarizer_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
-								st.rerun( )
-
-					with st.expander( 'Multi-Label Binarizer', expanded=False ):
-						st.caption( 'Transformer Description', width='stretch', text_alignment='left',
-							help=cfg.MULTILABEL_BINARIZER )
-
-						options = get_classification_columns( )
-						prune_classification_selectbox( 'classification_multilabel_binarizer_col',
-							options )
-						target_col = st.selectbox( 'Column', options=options,
-							key='classification_multilabel_binarizer_col' )
-
-						delimiter = st.text_input( 'Delimiter', value=',',
-							key='classification_multilabel_binarizer_delimiter' )
-
-						sparse_output = st.checkbox( 'Sparse Output', value=False,
-							key='classification_multilabel_binarizer_sparse' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='classification_multilabel_binarizer_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								if target_col and target_col in df_input.columns:
-									y_multi = parse_multilabel_series( df_input[ target_col ],
-										delimiter=delimiter )
-									transformer = MultiLabelBinarizer( classes=None,
-										sparse_output=bool( sparse_output ) )
-									result = transformer.fit_transform( y_multi )
-									df_output = replace_columns( df_input, [ target_col ], result,
-										'multilabel_binarizer' )
-									commit_classification_processed_frame( df_input, df_output,
-										[ target_col ], False )
-									st.success( 'Multi-Label Binarizer Applied.' )
+									st.success( 'Target Encoder Applied.' )
 									st.rerun( )
 								else:
 									st.warning(
-										'Select an available column for Multi-Label Binarizer.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_multilabel_binarizer_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
+										'Select an available target column for Target Encoder.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_target_encoder_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Polynomial Features', expanded=False ):
+					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
+						help=cfg.POLYNOMIAL_FEATURES )
+					
+					options = get_classification_columns( numeric_only=True )
+					prune_classification_multiselect( 'classification_polynomial_cols', options )
+					poly_cols = st.multiselect( 'Columns', options=options,
+						key='classification_polynomial_cols' )
+					
+					degree = st.slider( 'Degree', min_value=2, max_value=4, value=2,
+						key='classification_polynomial_degree' )
+					
+					interaction = st.checkbox( 'Interaction Only', value=True,
+						key='classification_polynomial_interaction' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='classification_polynomial_apply', use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							poly_cols = get_valid_classification_columns( poly_cols, df_input )
+							if require_classification_columns( poly_cols, 'Polynomial Features' ):
+								encoder = PolynomialFeatures( degree=int( degree ),
+									interaction=bool( interaction ) )
+								result = encoder.fit_transform(
+									get_numeric_classification_subset( df_input,
+										poly_cols ).to_numpy( ) )
+								df_output = replace_columns( df_input, poly_cols, result,
+									'polynomial' )
+								commit_classification_processed_frame( df_input, df_output,
+									poly_cols, False )
+								st.success( 'PolynomialFeatures applied.' )
 								st.rerun( )
-
-					with st.expander( 'TF-IDF Transformer', expanded=False ):
-						st.caption( 'Transformer Description', width='stretch', text_alignment='left',
-							help=cfg.TDIDF_TRANSFORMER )
-
-						options = get_classification_columns( numeric_only=True )
-						prune_classification_multiselect( 'classification_tfidf_transformer_cols',
-							options )
-						text_count_cols = st.multiselect( 'Count Matrix Columns', options=options,
-							key='classification_tfidf_transformer_cols' )
-
-						norm = st.selectbox( 'Norm', options=[ 'l1', 'l2', None ], index=1,
-							key='classification_tfidf_transformer_norm' )
-
-						use_idf = st.checkbox( 'Use IDF', value=True,
-							key='classification_tfidf_transformer_use_idf' )
-
-						smooth_idf = st.checkbox( 'Smooth IDF', value=True,
-							key='classification_tfidf_transformer_smooth_idf' )
-
-						sublinear_tf = st.checkbox( 'Sublinear TF', value=False,
-							key='classification_tfidf_transformer_sublinear' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='classification_tfidf_transformer_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								text_count_cols = get_valid_classification_columns( text_count_cols,
-									df_input )
-								if require_classification_columns( text_count_cols,
-										'TF-IDF Transformer' ):
-									transformer = TfidfTransformer( norm=norm, use_idf=bool( use_idf ),
-										smooth_idf=bool( smooth_idf ),
-										sublinear_tf=bool( sublinear_tf ) )
-									result = transformer.fit_transform(
-										get_numeric_classification_subset( df_input,
-											text_count_cols ).to_numpy( ) )
-									df_output = replace_columns( df_input, text_count_cols, result,
-										'tfidf_transformer' )
-									commit_classification_processed_frame( df_input, df_output,
-										text_count_cols, True )
-									st.success( 'TFIDF Transformer Applied.' )
-									st.rerun( )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_tfidf_transformer_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_polynomial_reset', use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+		
+		with feature_c2:
+			with st.expander( label='Data Transformation', icon='⚡',
+					key='classification_transformers' ):
+				
+				with st.expander( 'Binarizer', expanded=False ):
+					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
+						help=cfg.BINARIZER )
+					
+					options = get_classification_columns( numeric_only=True )
+					prune_classification_multiselect( 'classification_binarizer_cols', options )
+					transform_cols = st.multiselect( 'Columns', options=options,
+						key='classification_binarizer_cols' )
+					
+					threshold = st.number_input( 'Threshold', value=0.0, step=0.1,
+						key='classification_binarizer_threshold' )
+					
+					copy = st.checkbox( 'Copy', value=True, key='classification_binarizer_copy' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( 'Apply Binarizer', key='classification_binarizer_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							transform_cols = get_valid_classification_columns( transform_cols,
+								df_input )
+							if require_classification_columns( transform_cols, 'Binarizer' ):
+								transformer = Binarizer( threshold=float( threshold ),
+									copy=bool( copy ) )
+								df_output = df_input.copy( )
+								result = transformer.fit_transform(
+									get_numeric_classification_subset( df_input,
+										transform_cols ).to_numpy( ) )
+								df_output[ transform_cols ] = result
+								commit_classification_processed_frame( df_input, df_output,
+									transform_cols, True )
+								st.success( 'Binarizer applied.' )
 								st.rerun( )
-
-					with st.expander( 'Column Transformer', expanded=False ):
-						st.caption( 'Transformer Description', width='stretch', text_alignment='left',
-							help=cfg.COLUMN_TRANSFORMER )
-
-						all_options = get_classification_columns( )
-						df_column_input = get_classification_pipeline_frame( )
-						numeric_options = [ col for col in all_options if
-							pd.api.types.is_numeric_dtype( df_column_input[ col ] ) ]
-						categorical_options = [ col for col in all_options if
-							col not in numeric_options ]
-
-						prune_classification_multiselect(
-							'classification_column_transformer_numeric_columns', numeric_options )
-						numeric_columns = st.multiselect( 'Numeric Columns', options=numeric_options,
-							key='classification_column_transformer_numeric_columns' )
-
-						prune_classification_multiselect(
-							'classification_column_transformer_categorical_columns',
-							categorical_options )
-						categorical_columns = st.multiselect( 'Categorical Columns',
-							options=categorical_options,
-							key='classification_column_transformer_categorical_columns' )
-
-						numeric_transform = st.selectbox( 'Numeric Transformer',
-							options=[ 'StandardScaler', 'MinMaxScaler', 'RobustScaler', 'MaxAbsScaler',
-								'Binarizer', 'None' ],
-							key='classification_column_transformer_numeric_transform' )
-
-						categorical_transform = st.selectbox( 'Categorical Transformer',
-							options=[ 'OneHotEncoder', 'OrdinalEncoder', 'None' ],
-							key='classification_column_transformer_categorical_transform' )
-
-						remainder = st.selectbox( 'Remainder', options=[ 'drop', 'passthrough' ],
-							key='classification_column_transformer_remainder' )
-
-						sparse_threshold = st.slider( 'Sparse Threshold', min_value=0.0, max_value=1.0,
-							value=0.3, key='classification_column_transformer_sparse_threshold' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( 'Apply Column Transformer',
-									key='classification_column_transformer_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								numeric_columns = get_valid_classification_columns( numeric_columns,
-									df_input )
-								categorical_columns = get_valid_classification_columns(
-									categorical_columns, df_input )
-
-								transformers = [ ]
-								if numeric_columns and numeric_transform != 'None':
-									if numeric_transform == 'StandardScaler':
-										numeric_model = StandardScaler( ).model
-									elif numeric_transform == 'MinMaxScaler':
-										numeric_model = MinMaxScaler( ).model
-									elif numeric_transform == 'RobustScaler':
-										numeric_model = RobustScaler( ).model
-									elif numeric_transform == 'MaxAbsScaler':
-										numeric_model = MaxAbsScaler( ).model
-									else:
-										numeric_model = Binarizer( ).model
-
-									transformers.append( ('numeric', numeric_model, numeric_columns) )
-
-								if categorical_columns and categorical_transform != 'None':
-									if categorical_transform == 'OneHotEncoder':
-										categorical_model = OneHotEncoder( sparse=False,
-											unknown='ignore' ).model
-									else:
-										categorical_model = OrdinalEncoder( ).model
-
-									transformers.append(
-										('categorical', categorical_model, categorical_columns) )
-
-								if transformers:
-									transformer = ColumnTransformer( transformers=transformers,
-										remainder=remainder, sparse_threshold=float(
-											sparse_threshold ),
-										n_jobs=None, transformer_weights=None, verbose=False )
-									result = transformer.fit_transform( df_input )
-									df_output = normalize_result_frame( result=result,
-										index=df_input.index, prefix='column_transformer',
-										columns=None )
-									commit_classification_processed_frame( df_input, df_output,
-										numeric_columns + categorical_columns, False )
-									st.success( 'ColumnTransformer applied.' )
-									st.rerun( )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_binarizer_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Label Binarizer', expanded=False ):
+					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
+						help=cfg.LABEL_BINARIZER )
+					
+					options = get_classification_columns( )
+					prune_classification_selectbox( 'classification_label_binarizer_col', options )
+					target_col = st.selectbox( 'Column', options=options,
+						key='classification_label_binarizer_col' )
+					
+					pos_label = st.number_input( 'Positive Label', value=1, step=1,
+						key='classification_label_binarizer_pos' )
+					
+					neg_label = st.number_input( 'Negative Label', value=0, step=1,
+						key='classification_label_binarizer_neg' )
+					
+					sparse_output = st.checkbox( 'Sparse Output', value=False,
+						key='classification_label_binarizer_sparse' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( 'Apply LabelBinarizer',
+								key='classification_lblbinarizer_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							if target_col and target_col in df_input.columns:
+								transformer = LabelBinarizer( pos_label=int( pos_label ),
+									neg_label=int( neg_label ),
+									sparse_output=bool( sparse_output ) )
+								result = transformer.fit_transform(
+									df_input[ target_col ].fillna( '' ).astype( str ).to_numpy( ) )
+								df_output = replace_columns( df_input, [ target_col ], result,
+									'label_binarizer' )
+								preserve_name = np.asarray( result ).ndim == 1
+								commit_classification_processed_frame( df_input, df_output,
+									[ target_col ], preserve_name )
+								st.success( 'Label Binarizer Applied.' )
+								st.rerun( )
+							else:
+								st.warning( 'Select an available column for Label Binarizer.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_lblbinarizer_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Multi-Label Binarizer', expanded=False ):
+					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
+						help=cfg.MULTILABEL_BINARIZER )
+					
+					options = get_classification_columns( )
+					prune_classification_selectbox( 'classification_multilabel_binarizer_col',
+						options )
+					target_col = st.selectbox( 'Column', options=options,
+						key='classification_multilabel_binarizer_col' )
+					
+					delimiter = st.text_input( 'Delimiter', value=',',
+						key='classification_multilabel_binarizer_delimiter' )
+					
+					sparse_output = st.checkbox( 'Sparse Output', value=False,
+						key='classification_multilabel_binarizer_sparse' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='classification_multilabel_binarizer_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							if target_col and target_col in df_input.columns:
+								y_multi = parse_multilabel_series( df_input[ target_col ],
+									delimiter=delimiter )
+								transformer = MultiLabelBinarizer( classes=None,
+									sparse_output=bool( sparse_output ) )
+								result = transformer.fit_transform( y_multi )
+								df_output = replace_columns( df_input, [ target_col ], result,
+									'multilabel_binarizer' )
+								commit_classification_processed_frame( df_input, df_output,
+									[ target_col ], False )
+								st.success( 'Multi-Label Binarizer Applied.' )
+								st.rerun( )
+							else:
+								st.warning(
+									'Select an available column for Multi-Label Binarizer.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_multilabel_binarizer_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'TF-IDF Transformer', expanded=False ):
+					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
+						help=cfg.TDIDF_TRANSFORMER )
+					
+					options = get_classification_columns( numeric_only=True )
+					prune_classification_multiselect( 'classification_tfidf_transformer_cols',
+						options )
+					text_count_cols = st.multiselect( 'Count Matrix Columns', options=options,
+						key='classification_tfidf_transformer_cols' )
+					
+					norm = st.selectbox( 'Norm', options=[ 'l1', 'l2', None ], index=1,
+						key='classification_tfidf_transformer_norm' )
+					
+					use_idf = st.checkbox( 'Use IDF', value=True,
+						key='classification_tfidf_transformer_use_idf' )
+					
+					smooth_idf = st.checkbox( 'Smooth IDF', value=True,
+						key='classification_tfidf_transformer_smooth_idf' )
+					
+					sublinear_tf = st.checkbox( 'Sublinear TF', value=False,
+						key='classification_tfidf_transformer_sublinear' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='classification_tfidf_transformer_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							text_count_cols = get_valid_classification_columns( text_count_cols,
+								df_input )
+							if require_classification_columns( text_count_cols,
+									'TF-IDF Transformer' ):
+								transformer = TfidfTransformer( norm=norm, use_idf=bool( use_idf ),
+									smooth_idf=bool( smooth_idf ),
+									sublinear_tf=bool( sublinear_tf ) )
+								result = transformer.fit_transform(
+									get_numeric_classification_subset( df_input,
+										text_count_cols ).to_numpy( ) )
+								df_output = replace_columns( df_input, text_count_cols, result,
+									'tfidf_transformer' )
+								commit_classification_processed_frame( df_input, df_output,
+									text_count_cols, True )
+								st.success( 'TFIDF Transformer Applied.' )
+								st.rerun( )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_tfidf_transformer_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Column Transformer', expanded=False ):
+					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
+						help=cfg.COLUMN_TRANSFORMER )
+					
+					all_options = get_classification_columns( )
+					df_column_input = get_classification_pipeline_frame( )
+					numeric_options = [ col for col in all_options if
+						pd.api.types.is_numeric_dtype( df_column_input[ col ] ) ]
+					categorical_options = [ col for col in all_options if
+						col not in numeric_options ]
+					
+					prune_classification_multiselect(
+						'classification_column_transformer_numeric_columns', numeric_options )
+					numeric_columns = st.multiselect( 'Numeric Columns', options=numeric_options,
+						key='classification_column_transformer_numeric_columns' )
+					
+					prune_classification_multiselect(
+						'classification_column_transformer_categorical_columns',
+						categorical_options )
+					categorical_columns = st.multiselect( 'Categorical Columns',
+						options=categorical_options,
+						key='classification_column_transformer_categorical_columns' )
+					
+					numeric_transform = st.selectbox( 'Numeric Transformer',
+						options=[ 'StandardScaler', 'MinMaxScaler', 'RobustScaler', 'MaxAbsScaler',
+							'Binarizer', 'None' ],
+						key='classification_column_transformer_numeric_transform' )
+					
+					categorical_transform = st.selectbox( 'Categorical Transformer',
+						options=[ 'OneHotEncoder', 'OrdinalEncoder', 'None' ],
+						key='classification_column_transformer_categorical_transform' )
+					
+					remainder = st.selectbox( 'Remainder', options=[ 'drop', 'passthrough' ],
+						key='classification_column_transformer_remainder' )
+					
+					sparse_threshold = st.slider( 'Sparse Threshold', min_value=0.0, max_value=1.0,
+						value=0.3, key='classification_column_transformer_sparse_threshold' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( 'Apply Column Transformer',
+								key='classification_column_transformer_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							numeric_columns = get_valid_classification_columns( numeric_columns,
+								df_input )
+							categorical_columns = get_valid_classification_columns(
+								categorical_columns, df_input )
+							
+							transformers = [ ]
+							if numeric_columns and numeric_transform != 'None':
+								if numeric_transform == 'StandardScaler':
+									numeric_model = StandardScaler( ).model
+								elif numeric_transform == 'MinMaxScaler':
+									numeric_model = MinMaxScaler( ).model
+								elif numeric_transform == 'RobustScaler':
+									numeric_model = RobustScaler( ).model
+								elif numeric_transform == 'MaxAbsScaler':
+									numeric_model = MaxAbsScaler( ).model
 								else:
-									st.warning( 'Select at least one transformer and matching '
-									            'column.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_column_transformer_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
+									numeric_model = Binarizer( ).model
+								
+								transformers.append( ('numeric', numeric_model, numeric_columns) )
+							
+							if categorical_columns and categorical_transform != 'None':
+								if categorical_transform == 'OneHotEncoder':
+									categorical_model = OneHotEncoder( sparse=False,
+										unknown='ignore' ).model
+								else:
+									categorical_model = OrdinalEncoder( ).model
+								
+								transformers.append(
+									('categorical', categorical_model, categorical_columns) )
+							
+							if transformers:
+								transformer = ColumnTransformer( transformers=transformers,
+									remainder=remainder, sparse_threshold=float(
+										sparse_threshold ),
+									n_jobs=None, transformer_weights=None, verbose=False )
+								result = transformer.fit_transform( df_input )
+								df_output = normalize_result_frame( result=result,
+									index=df_input.index, prefix='column_transformer',
+									columns=None )
+								commit_classification_processed_frame( df_input, df_output,
+									numeric_columns + categorical_columns, False )
+								st.success( 'ColumnTransformer applied.' )
 								st.rerun( )
-
-				with st.expander( label='Feature Extraction', icon='⛏️',
-						key='classification_extractors' ):
-
-					with st.expander( 'TF-IDF Vectorizer', expanded=False ):
-						st.caption( 'Transformer Description', width='stretch', text_alignment='left',
-							help=cfg.TDIDF_VECTORIZER )
-
-						options = get_classification_columns( )
-						prune_classification_multiselect( 'classification_tfidf_vectorizer_cols',
-							options )
-						text_cols = st.multiselect( 'Text Columns', options=options,
-							key='classification_tfidf_vectorizer_cols' )
-
-						ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
-							key='classification_tfidf_vectorizer_ngram_max' )
-
-						max_features = st.number_input( 'Max Features', min_value=0, value=0, step=1,
-							key='classification_tfidf_vectorizer_max_features' )
-
-						use_idf = st.checkbox( 'Use IDF', value=True,
-							key='classification_tfidf_vectorizer_use_idf' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='classification_tfidf_vectorizer_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								text_cols = get_valid_classification_columns( text_cols, df_input )
-								if require_classification_columns( text_cols, 'TF-IDF Vectorizer' ):
-									transformer = TfidfVectorizer( ngram_range=(1, int( ngram_max )),
-										max_features=None if int( max_features ) == 0 else int(
-											max_features ), use_idf=bool( use_idf ) )
-									df_output = apply_text_vectorizer( df_input, text_cols,
-										transformer,
-										'tfidf_vectorizer' )
-									commit_classification_processed_frame( df_input, df_output,
-										text_cols, False )
-									st.success( 'TFIDF Vectorizer Applied.' )
-									st.rerun( )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_tfidf_vectorizer_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
+							else:
+								st.warning( 'Select at least one transformer and matching '
+								            'column.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_column_transformer_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+			
+			with st.expander( label='Feature Extration', icon='⛏️',
+					key='classification_extractors' ):
+				
+				with st.expander( 'TF-IDF Vectorizer', expanded=False ):
+					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
+						help=cfg.TDIDF_VECTORIZER )
+					
+					options = get_classification_columns( )
+					prune_classification_multiselect( 'classification_tfidf_vectorizer_cols',
+						options )
+					text_cols = st.multiselect( 'Text Columns', options=options,
+						key='classification_tfidf_vectorizer_cols' )
+					
+					ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
+						key='classification_tfidf_vectorizer_ngram_max' )
+					
+					max_features = st.number_input( 'Max Features', min_value=0, value=0, step=1,
+						key='classification_tfidf_vectorizer_max_features' )
+					
+					use_idf = st.checkbox( 'Use IDF', value=True,
+						key='classification_tfidf_vectorizer_use_idf' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='classification_tfidf_vectorizer_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							text_cols = get_valid_classification_columns( text_cols, df_input )
+							if require_classification_columns( text_cols, 'TF-IDF Vectorizer' ):
+								transformer = TfidfVectorizer( ngram_range=(1, int( ngram_max )),
+									max_features=None if int( max_features ) == 0 else int(
+										max_features ), use_idf=bool( use_idf ) )
+								df_output = apply_text_vectorizer( df_input, text_cols,
+									transformer,
+									'tfidf_vectorizer' )
+								commit_classification_processed_frame( df_input, df_output,
+									text_cols, False )
+								st.success( 'TFIDF Vectorizer Applied.' )
 								st.rerun( )
-
-					with st.expander( 'Count Vectorizer', expanded=False ):
-						st.caption( 'Transformer Description', width='stretch', text_alignment='left',
-							help=cfg.COUNT_VECTORIZER )
-
-						options = get_classification_columns( )
-						prune_classification_multiselect( 'classification_count_vectorizer_cols',
-							options )
-						text_cols = st.multiselect( 'Text Columns', options=options,
-							key='classification_count_vectorizer_cols' )
-
-						ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
-							key='classification_count_vectorizer_ngram_max' )
-
-						max_features = st.number_input( 'Max Features', min_value=0, value=0, step=1,
-							key='classification_count_vectorizer_max_features' )
-
-						binary = st.checkbox( 'Binary Counts', value=False,
-							key='classification_count_vectorizer_binary' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='classification_count_vectorizer_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								text_cols = get_valid_classification_columns( text_cols, df_input )
-								if require_classification_columns( text_cols, 'Count Vectorizer' ):
-									transformer = CountVectorizer( ngram_range=(1, int( ngram_max )),
-										max_features=None if int( max_features ) == 0 else int(
-											max_features ), binary=bool( binary ) )
-									df_output = apply_text_vectorizer( df_input, text_cols,
-										transformer,
-										'count_vectorizer' )
-									commit_classification_processed_frame( df_input, df_output,
-										text_cols, False )
-									st.success( 'Count Vectorizer Applied.' )
-									st.rerun( )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_count_vectorizer_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_tfidf_vectorizer_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Count Vectorizer', expanded=False ):
+					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
+						help=cfg.COUNT_VECTORIZER )
+					
+					options = get_classification_columns( )
+					prune_classification_multiselect( 'classification_count_vectorizer_cols',
+						options )
+					text_cols = st.multiselect( 'Text Columns', options=options,
+						key='classification_count_vectorizer_cols' )
+					
+					ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
+						key='classification_count_vectorizer_ngram_max' )
+					
+					max_features = st.number_input( 'Max Features', min_value=0, value=0, step=1,
+						key='classification_count_vectorizer_max_features' )
+					
+					binary = st.checkbox( 'Binary Counts', value=False,
+						key='classification_count_vectorizer_binary' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='classification_count_vectorizer_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							text_cols = get_valid_classification_columns( text_cols, df_input )
+							if require_classification_columns( text_cols, 'Count Vectorizer' ):
+								transformer = CountVectorizer( ngram_range=(1, int( ngram_max )),
+									max_features=None if int( max_features ) == 0 else int(
+										max_features ), binary=bool( binary ) )
+								df_output = apply_text_vectorizer( df_input, text_cols,
+									transformer,
+									'count_vectorizer' )
+								commit_classification_processed_frame( df_input, df_output,
+									text_cols, False )
+								st.success( 'Count Vectorizer Applied.' )
 								st.rerun( )
-
-					with st.expander( 'Hash Vectorizer', expanded=False ):
-						st.caption( 'Transformer Description', width='stretch', text_alignment='left',
-							help=cfg.HASH_VECTORIZER )
-
-						options = get_classification_columns( )
-						prune_classification_multiselect( 'classification_hash_vectorizer_cols',
-							options )
-						text_cols = st.multiselect( 'Text Columns', options=options,
-							key='classification_hash_vectorizer_cols' )
-
-						n_features = st.number_input( 'Number of Features', min_value=8, value=1024,
-							step=8, key='classification_hash_vectorizer_n_features' )
-
-						ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
-							key='classification_hash_vectorizer_ngram_max' )
-
-						binary = st.checkbox( 'Binary', value=False,
-							key='classification_hash_vectorizer_binary' )
-
-						alternate_sign = st.checkbox( 'Alternate Sign', value=True,
-							key='classification_hash_vectorizer_alternate_sign' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='classification_hash_vectorizer_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								text_cols = get_valid_classification_columns( text_cols, df_input )
-								if require_classification_columns( text_cols, 'Hash Vectorizer' ):
-									transformer = HashVectorizer( num=int( n_features ),
-										ngram_range=(1, int( ngram_max )), binary=bool( binary ),
-										alternate_sign=bool( alternate_sign ) )
-									df_output = apply_text_vectorizer( df_input, text_cols,
-										transformer,
-										'hash_vectorizer' )
-									commit_classification_processed_frame( df_input, df_output,
-										text_cols, False )
-									st.success( 'HashVectorizer Applied.' )
-									st.rerun( )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_hash_vectorizer_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_count_vectorizer_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Hash Vectorizer', expanded=False ):
+					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
+						help=cfg.HASH_VECTORIZER )
+					
+					options = get_classification_columns( )
+					prune_classification_multiselect( 'classification_hash_vectorizer_cols',
+						options )
+					text_cols = st.multiselect( 'Text Columns', options=options,
+						key='classification_hash_vectorizer_cols' )
+					
+					n_features = st.number_input( 'Number of Features', min_value=8, value=1024,
+						step=8, key='classification_hash_vectorizer_n_features' )
+					
+					ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
+						key='classification_hash_vectorizer_ngram_max' )
+					
+					binary = st.checkbox( 'Binary', value=False,
+						key='classification_hash_vectorizer_binary' )
+					
+					alternate_sign = st.checkbox( 'Alternate Sign', value=True,
+						key='classification_hash_vectorizer_alternate_sign' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='classification_hash_vectorizer_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							text_cols = get_valid_classification_columns( text_cols, df_input )
+							if require_classification_columns( text_cols, 'Hash Vectorizer' ):
+								transformer = HashVectorizer( num=int( n_features ),
+									ngram_range=(1, int( ngram_max )), binary=bool( binary ),
+									alternate_sign=bool( alternate_sign ) )
+								df_output = apply_text_vectorizer( df_input, text_cols,
+									transformer,
+									'hash_vectorizer' )
+								commit_classification_processed_frame( df_input, df_output,
+									text_cols, False )
+								st.success( 'HashVectorizer Applied.' )
 								st.rerun( )
-
-					with st.expander( 'Dictionary Vectorizer', expanded=False ):
-						st.caption( 'Transformer Description', width='stretch', text_alignment='left',
-							help=cfg.DICT_VECTORIZER )
-
-						options = get_classification_columns( )
-						prune_classification_multiselect( 'classification_dict_vectorizer_cols',
-							options )
-						dict_cols = st.multiselect( 'Columns', options=options,
-							key='classification_dict_vectorizer_cols' )
-
-						separator = st.text_input( 'Separator', value='=',
-							key='classification_dict_vectorizer_separator' )
-
-						sparse = st.checkbox( 'Sparse Output', value=True,
-							key='classification_dict_vectorizer_sparse' )
-
-						sort = st.checkbox( 'Sort Feature Names', value=True,
-							key='classification_dict_vectorizer_sort' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='classification_dict_vectorizer_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								dict_cols = get_valid_classification_columns( dict_cols, df_input )
-								if require_classification_columns( dict_cols, 'Dictionary '
-								                                              'Vectorizer' ):
-									transformer = DictVectorizer( dtype=np.float64,
-										separator=separator,
-										sparse=bool( sparse ), sort=bool( sort ) )
-									df_output = apply_dict_transform( df_input, dict_cols, transformer,
-										'dict_vectorizer' )
-									commit_classification_processed_frame( df_input, df_output,
-										dict_cols, False )
-									st.success( 'DictVectorizer applied.' )
-									st.rerun( )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_dict_vectorizer_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_hash_vectorizer_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Dictionary Vectorizer', expanded=False ):
+					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
+						help=cfg.DICT_VECTORIZER )
+					
+					options = get_classification_columns( )
+					prune_classification_multiselect( 'classification_dict_vectorizer_cols',
+						options )
+					dict_cols = st.multiselect( 'Columns', options=options,
+						key='classification_dict_vectorizer_cols' )
+					
+					separator = st.text_input( 'Separator', value='=',
+						key='classification_dict_vectorizer_separator' )
+					
+					sparse = st.checkbox( 'Sparse Output', value=True,
+						key='classification_dict_vectorizer_sparse' )
+					
+					sort = st.checkbox( 'Sort Feature Names', value=True,
+						key='classification_dict_vectorizer_sort' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='classification_dict_vectorizer_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							dict_cols = get_valid_classification_columns( dict_cols, df_input )
+							if require_classification_columns( dict_cols, 'Dictionary '
+							                                              'Vectorizer' ):
+								transformer = DictVectorizer( dtype=np.float64,
+									separator=separator,
+									sparse=bool( sparse ), sort=bool( sort ) )
+								df_output = apply_dict_transform( df_input, dict_cols, transformer,
+									'dict_vectorizer' )
+								commit_classification_processed_frame( df_input, df_output,
+									dict_cols, False )
+								st.success( 'DictVectorizer applied.' )
 								st.rerun( )
-
-					with st.expander( 'Feature Hasher', expanded=False ):
-						st.caption( 'Transformer Description', width='stretch', text_alignment='left',
-							help=cfg.FEATURE_HASHER )
-
-						options = get_classification_columns( )
-						prune_classification_multiselect( 'classification_feature_hasher_cols',
-							options )
-						hash_cols = st.multiselect( 'Columns', options=options,
-							key='classification_feature_hasher_cols' )
-
-						n_features = st.number_input( 'Number of Features', min_value=8, value=1024,
-							step=8, key='classification_feature_hasher_n_features' )
-
-						alternate_sign = st.checkbox( 'Alternate Sign', value=True,
-							key='classification_feature_hasher_alternate_sign' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='classification_feature_hasher_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								hash_cols = get_valid_classification_columns( hash_cols, df_input )
-								if require_classification_columns( hash_cols, 'Feature Hasher' ):
-									transformer = FeatureHasher( n_features=int( n_features ),
-										input_type='dict', dtype=np.float64,
-										alternate_sign=bool( alternate_sign ) )
-									df_output = apply_dict_transform( df_input, hash_cols, transformer,
-										'feature_hasher' )
-									commit_classification_processed_frame( df_input, df_output,
-										hash_cols, False )
-									st.success( 'FeatureHasher applied.' )
-									st.rerun( )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_feature_hasher_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_dict_vectorizer_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Feature Hasher', expanded=False ):
+					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
+						help=cfg.FEATURE_HASHER )
+					
+					options = get_classification_columns( )
+					prune_classification_multiselect( 'classification_feature_hasher_cols',
+						options )
+					hash_cols = st.multiselect( 'Columns', options=options,
+						key='classification_feature_hasher_cols' )
+					
+					n_features = st.number_input( 'Number of Features', min_value=8, value=1024,
+						step=8, key='classification_feature_hasher_n_features' )
+					
+					alternate_sign = st.checkbox( 'Alternate Sign', value=True,
+						key='classification_feature_hasher_alternate_sign' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='classification_feature_hasher_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							hash_cols = get_valid_classification_columns( hash_cols, df_input )
+							if require_classification_columns( hash_cols, 'Feature Hasher' ):
+								transformer = FeatureHasher( n_features=int( n_features ),
+									input_type='dict', dtype=np.float64,
+									alternate_sign=bool( alternate_sign ) )
+								df_output = apply_dict_transform( df_input, hash_cols, transformer,
+									'feature_hasher' )
+								commit_classification_processed_frame( df_input, df_output,
+									hash_cols, False )
+								st.success( 'FeatureHasher applied.' )
 								st.rerun( )
-
-				with st.expander( label='Feature Selection', icon='🎚️',
-						key='classification_selectors' ):
-
-					with st.expander( 'Variance Threshold', expanded=False ):
-						st.caption( 'Reducer Description', width='stretch', text_alignment='left',
-							help=cfg.VARIANCE_THRESHOLD )
-
-						options = get_classification_columns( numeric_only=True )
-						prune_classification_multiselect( 'classification_variance_threshold_cols',
-							options )
-						select_cols = st.multiselect( 'Columns', options=options,
-							key='classification_variance_threshold_cols' )
-
-						threshold = st.number_input( 'Threshold', min_value=0.0, value=0.0, step=0.01,
-							key='classification_variance_threshold_value' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='classification_variance_threshold_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								select_cols = get_valid_classification_columns( select_cols, df_input )
-								if require_classification_columns( select_cols, 'Variance Threshold' ):
-									selector = VarianceThreshold( thresh=float( threshold ) )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_feature_hasher_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+			
+			with st.expander( label='Feature Selection', icon='🎚️',
+					key='classification_selectors' ):
+				
+				with st.expander( 'Variance Threshold', expanded=False ):
+					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
+						help=cfg.VARIANCE_THRESHOLD )
+					
+					options = get_classification_columns( numeric_only=True )
+					prune_classification_multiselect( 'classification_variance_threshold_cols',
+						options )
+					select_cols = st.multiselect( 'Columns', options=options,
+						key='classification_variance_threshold_cols' )
+					
+					threshold = st.number_input( 'Threshold', min_value=0.0, value=0.0, step=0.01,
+						key='classification_variance_threshold_value' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='classification_variance_threshold_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							select_cols = get_valid_classification_columns( select_cols, df_input )
+							if require_classification_columns( select_cols, 'Variance Threshold' ):
+								selector = VarianceThreshold( thresh=float( threshold ) )
+								result = selector.fit_transform(
+									get_numeric_classification_subset( df_input,
+										select_cols ).to_numpy( ) )
+								df_output = replace_columns( df_input, select_cols, result,
+									'variance_threshold' )
+								preserve_name = np.asarray( result ).ndim == 2 and \
+								                np.asarray( result ).shape[ 1 ] == len(
+									select_cols )
+								commit_classification_processed_frame( df_input, df_output,
+									select_cols, preserve_name )
+								st.success( 'VarianceThreshold applied.' )
+								st.rerun( )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_variance_threshold_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Canonical Correlation Analysis (CCA)', expanded=False ):
+					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
+						help=cfg.CCA )
+					
+					options = get_classification_columns( numeric_only=True )
+					prune_classification_multiselect( 'classification_cca_x_cols', options )
+					X_cols = st.multiselect( 'Predictor Columns', options=options,
+						key='classification_cca_x_cols' )
+					
+					prune_classification_multiselect( 'classification_cca_y_cols', options )
+					y_cols = st.multiselect( 'Target Columns', options=options,
+						key='classification_cca_y_cols' )
+					
+					n_components = st.number_input( 'Components', min_value=1, value=2, step=1,
+						key='classification_cca_components' )
+					
+					scale = st.checkbox( 'Scale', value=True, key='classification_cca_scale' )
+					
+					max_iter = st.number_input( 'Max Iterations', min_value=1, value=500, step=1,
+						key='classification_cca_max_iter' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='classification_cca_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							X_cols = get_valid_classification_columns( X_cols, df_input )
+							y_cols = get_valid_classification_columns( y_cols, df_input )
+							if require_classification_columns( X_cols,
+									'CCA predictors' ) and require_classification_columns( y_cols,
+								'CCA targets' ):
+								if set( X_cols ).intersection( y_cols ):
+									st.warning( 'CCA predictor and target columns must be disjoint.' )
+									st.stop( )
+								if n_components > min( len( X_cols ), len( y_cols ) ):
+									st.warning( 'CCA components cannot exceed either input column count.' )
+									st.stop( )
+								selector = CCA( num=int( n_components ), scale=bool( scale ),
+									size=int( max_iter ) )
+								result = selector.fit_transform(
+									get_numeric_classification_subset( df_input,
+										X_cols ).to_numpy( ),
+									get_numeric_classification_subset( df_input,
+										y_cols ).to_numpy( ) )
+								df_output = commit_cca_columns( df_input, X_cols, y_cols, result )
+								st.session_state[ 'df_processed' ] = df_output.copy( )
+								commit_frame( df_output )
+								st.success( 'CCA Applied.' )
+								st.rerun( )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='classification_cca_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Principle Component Analysis (PCA)', expanded=False ):
+					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
+						help=cfg.PCA )
+					
+					options = get_classification_columns( numeric_only=True )
+					prune_classification_multiselect( 'classification_pca_cols', options )
+					select_cols = st.multiselect( 'Columns', options=options,
+						key='classification_pca_cols' )
+					
+					n_components = st.number_input( 'Components', min_value=1, value=2, step=1,
+						key='classification_pca_components' )
+					
+					solver = st.selectbox( 'SVD Solver',
+						options=[ 'auto', 'full', 'randomized', 'covariance_eigh', 'arpack' ],
+						key='classification_pca_solver' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='classification_pca_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							select_cols = get_valid_classification_columns( select_cols, df_input )
+							if require_classification_columns( select_cols, 'PCA' ):
+								selector = PCA( num=int( n_components ), solver=solver )
+								result = selector.fit_transform(
+									get_numeric_classification_subset( df_input,
+										select_cols ).to_numpy( ) )
+								df_output = replace_columns( df_input, select_cols, result, 'pca' )
+								commit_classification_processed_frame( df_input, df_output,
+									select_cols, False )
+								st.success( 'PCA applied.' )
+								st.rerun( )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='classification_pca_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Select-Best', expanded=False ):
+					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
+						help=cfg.SELECT_BEST )
+					
+					options = get_classification_columns( numeric_only=True )
+					prune_classification_multiselect( 'classification_selectbest_x_cols', options )
+					X_cols = st.multiselect( 'Feature Columns', options=options,
+						key='classification_selectbest_x_cols' )
+					
+					all_options = get_classification_columns( )
+					prune_classification_selectbox( 'classification_selectbest_target_col',
+						all_options )
+					target_col = st.selectbox( 'Target Column', options=all_options,
+						key='classification_selectbest_target_col' )
+					
+					score_name = st.selectbox( 'Score Function',
+						options=[ 'chi2', 'f_classif', 'f_regression', 'mutual_info_classif',
+							'mutual_info_regression' ],
+						key='classification_selectbest_score_name' )
+					
+					k_best = st.number_input( 'K', min_value=1, value=5, step=1,
+						key='classification_selectbest_k' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='classification_selectbest_apply', use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							X_cols = get_valid_classification_columns( X_cols, df_input )
+							if require_classification_columns( X_cols, 'Select Best' ):
+								if target_col and target_col in df_input.columns:
+									selector = SelectBest(
+										score_func=score_function_from_name( score_name ),
+										num=int( min( k_best, len( X_cols ) ) ) )
 									result = selector.fit_transform(
 										get_numeric_classification_subset( df_input,
-											select_cols ).to_numpy( ) )
-									df_output = replace_columns( df_input, select_cols, result,
-										'variance_threshold' )
-									preserve_name = np.asarray( result ).ndim == 2 and \
-									                np.asarray( result ).shape[ 1 ] == len(
-										select_cols )
+											X_cols ).to_numpy( ),
+										df_input[ target_col ].to_numpy( ) )
+									df_output = replace_columns( df_input, X_cols, result,
+										'select_best' )
 									commit_classification_processed_frame( df_input, df_output,
-										select_cols, preserve_name )
-									st.success( 'VarianceThreshold applied.' )
+										X_cols, False )
+									st.success( 'Select Best Applied.' )
 									st.rerun( )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_variance_threshold_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
-								st.rerun( )
-
-					with st.expander( 'Select-Best', expanded=False ):
-						st.caption( 'Reducer Description', width='stretch', text_alignment='left',
-							help=cfg.SELECT_BEST )
-
-						options = get_classification_columns( numeric_only=True )
-						prune_classification_multiselect( 'classification_selectbest_x_cols', options )
-						X_cols = st.multiselect( 'Feature Columns', options=options,
-							key='classification_selectbest_x_cols' )
-
-						all_options = get_classification_columns( )
-						prune_classification_selectbox( 'classification_selectbest_target_col',
-							all_options )
-						target_col = st.selectbox( 'Target Column', options=all_options,
-							key='classification_selectbest_target_col' )
-
-						score_name = st.selectbox( 'Score Function',
-							options=[ 'chi2', 'f_classif', 'f_regression', 'mutual_info_classif',
-								'mutual_info_regression' ],
-							key='classification_selectbest_score_name' )
-
-						k_best = st.number_input( 'K', min_value=1, value=5, step=1,
-							key='classification_selectbest_k' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='classification_selectbest_apply', use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								X_cols = get_valid_classification_columns( X_cols, df_input )
-								if require_classification_columns( X_cols, 'Select Best' ):
-									if target_col and target_col in df_input.columns:
-										selector = SelectBest(
-											score_func=score_function_from_name( score_name ),
-											num=int( min( k_best, len( X_cols ) ) ) )
-										result = selector.fit_transform(
-											get_numeric_classification_subset( df_input,
-												X_cols ).to_numpy( ),
-											df_input[ target_col ].to_numpy( ) )
-										df_output = replace_columns( df_input, X_cols, result,
-											'select_best' )
-										commit_classification_processed_frame( df_input, df_output,
-											X_cols, False )
-										st.success( 'Select Best Applied.' )
-										st.rerun( )
-									else:
-										st.warning(
-											'Select an available target column for Select Best.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_selectbest_reset', use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
-								st.rerun( )
-
-					with st.expander( 'Select-Percent', expanded=False ):
-						st.caption( 'Reducer Description', width='stretch', text_alignment='left',
-							help=cfg.SELECT_PERCENT )
-
-						options = get_classification_columns( numeric_only=True )
-						prune_classification_multiselect( 'classification_selectpercent_x_cols',
-							options )
-						X_cols = st.multiselect( 'Feature Columns', options=options,
-							key='classification_selectpercent_x_cols' )
-
-						all_options = get_classification_columns( )
-						prune_classification_selectbox( 'classification_selectpercent_target_col',
-							all_options )
-						target_col = st.selectbox( 'Target Column', options=all_options,
-							key='classification_selectpercent_target_col' )
-
-						score_name = st.selectbox( 'Score Function',
-							options=[ 'chi2', 'f_classif', 'f_regression', 'mutual_info_classif',
-								'mutual_info_regression' ],
-							key='classification_selectpercent_score_name' )
-
-						percentile = st.slider( 'Percentile', min_value=1, max_value=100, value=10,
-							key='classification_selectpercent_percentile' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( 'Apply SelectPercent',
-									key='classification_selectpercent_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								X_cols = get_valid_classification_columns( X_cols, df_input )
-								if require_classification_columns( X_cols, 'Select Percent' ):
-									if target_col and target_col in df_input.columns:
-										selector = SelectPercent(
-											score_func=score_function_from_name( score_name ),
-											pct=int( percentile ) )
-										result = selector.fit_transform(
-											get_numeric_classification_subset( df_input,
-												X_cols ).to_numpy( ),
-											df_input[ target_col ].to_numpy( ) )
-										df_output = replace_columns( df_input, X_cols, result,
-											'select_percent' )
-										commit_classification_processed_frame( df_input, df_output,
-											X_cols, False )
-										st.success( 'SelectPercent applied.' )
-										st.rerun( )
-									else:
-										st.warning(
-											'Select an available target column for Select Percent.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='classification_selectpercent_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
-								st.rerun( )
-
-					with st.expander( 'Sequential Back Selection (SBS)', expanded=False ):
-						st.caption( 'Reducer Description', width='stretch', text_alignment='left',
-							help=cfg.SBS )
-
-						options = get_classification_columns( numeric_only=True )
-						prune_classification_multiselect( 'classification_sbs_x_cols', options )
-						X_cols = st.multiselect( 'Feature Columns', options=options,
-							key='classification_sbs_x_cols' )
-
-						all_options = get_classification_columns( )
-						prune_classification_selectbox( 'classification_sbs_target_col', all_options )
-						target_col = st.selectbox( 'Target Column', options=all_options,
-							key='classification_sbs_target_col' )
-
-						k_features = st.number_input( 'Features To Retain', min_value=1, value=1,
-							step=1, key='classification_sbs_k_features' )
-
-						test_size = st.slider( 'Validation Split', min_value=0.10, max_value=0.50,
-							value=0.25, step=0.05, key='classification_sbs_test_size' )
-
-						random_state = st.number_input( 'Random State', min_value=0, value=1, step=1,
-							key='classification_sbs_random_state' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='classification_sbs_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								X_cols = get_valid_classification_columns( X_cols, df_input )
-								if require_classification_columns( X_cols, 'SBS' ):
-									if target_col and target_col in df_input.columns:
-										selector = SBS( classifier=KNeighborsClassifier( ),
-											k_features=int( min( k_features, len( X_cols ) ) ),
-											test_size=float( test_size ),
-											random_state=int( random_state ) )
-										X_input = get_numeric_classification_subset( df_input,
-											X_cols ).to_numpy( )
-										y_input = df_input[ target_col ].to_numpy( )
-										selector.fit( X_input, y_input )
-										result = selector.transform( X_input )
-										df_output = replace_columns( df_input, X_cols, result, 'sbs' )
-										commit_classification_processed_frame( df_input, df_output,
-											X_cols, False )
-										st.success( 'SBS applied.' )
-										st.rerun( )
-									else:
-										st.warning( 'Select an available target column for SBS.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='classification_sbs_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
-								st.rerun( )
-
-					with st.expander( 'Recursive Feature Elimination (RFA)', expanded=False ):
-						st.caption( 'Reducer Description', width='stretch', text_alignment='left',
-							help=cfg.RFE )
-
-						options = get_classification_columns( numeric_only=True )
-						prune_classification_multiselect( 'classification_rfe_x_cols', options )
-						X_cols = st.multiselect( 'Feature Columns', options=options,
-							key='classification_rfe_x_cols' )
-
-						all_options = get_classification_columns( )
-						prune_classification_selectbox( 'classification_rfe_target_col', all_options )
-						target_col = st.selectbox( 'Target Column', options=all_options,
-							key='classification_rfe_target_col' )
-
-						k_features = st.number_input( 'Features To Retain', min_value=1, value=1,
-							step=1, key='classification_rfe_k_features' )
-
-						verbose = st.number_input( 'Verbose', min_value=0, value=0, step=1,
-							key='classification_rfe_verbose' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='classification_rfe_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								X_cols = get_valid_classification_columns( X_cols, df_input )
-								if require_classification_columns( X_cols, 'RFE' ):
-									if target_col and target_col in df_input.columns:
-										selector = RFE(
-											estimator=DecisionTreeClassifier( random_state=42 ), k_features=int( min( k_features, len( X_cols ) ) ),
-											verbose=int( verbose ) )
-										X_input = get_numeric_classification_subset( df_input,
-											X_cols ).to_numpy( )
-										y_input = df_input[ target_col ].to_numpy( )
-										selector.fit( X_input, y_input )
-										result = selector.transform( X_input )
-										df_output = replace_columns( df_input, X_cols, result, 'rfe' )
-										commit_classification_processed_frame( df_input, df_output,
-											X_cols, False )
-										st.success( 'RFE applied.' )
-										st.rerun( )
-									else:
-										st.warning( 'Select an available target column for RFE.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='classification_rfe_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
-								st.rerun( )
-
-				with st.expander( 'Dimensionality Reduction', icon='📐' ):
-					linear_tab, nonlinear_tab = st.tabs( [ 'Linear Projection', 'Nonlinear Embedding' ] )
-					with linear_tab:
-						with st.expander( 'Canonical Correlation Analysis (CCA)', expanded=False ):
-							st.caption( 'Reducer Description', width='stretch', text_alignment='left',
-								help=cfg.CCA )
-
-							options = get_classification_columns( numeric_only=True )
-							prune_classification_multiselect( 'classification_cca_x_cols', options )
-							X_cols = st.multiselect( 'Predictor Columns', options=options,
-								key='classification_cca_x_cols' )
-
-							prune_classification_multiselect( 'classification_cca_y_cols', options )
-							y_cols = st.multiselect( 'Target Columns', options=options,
-								key='classification_cca_y_cols' )
-
-							n_components = st.number_input( 'Components', min_value=1, value=2, step=1,
-								key='classification_cca_components' )
-
-							scale = st.checkbox( 'Scale', value=True, key='classification_cca_scale' )
-
-							max_iter = st.number_input( 'Max Iterations', min_value=1, value=500, step=1,
-								key='classification_cca_max_iter' )
-
-							a1, a2 = st.columns( 2 )
-							with a1:
-								if st.button( label='Apply', icon='✔️', key='classification_cca_apply',
-										use_container_width=True ):
-									df_input = get_classification_pipeline_frame( )
-									X_cols = get_valid_classification_columns( X_cols, df_input )
-									y_cols = get_valid_classification_columns( y_cols, df_input )
-									if require_classification_columns( X_cols,
-											'CCA predictors' ) and require_classification_columns( y_cols,
-										'CCA targets' ):
-										if set( X_cols ).intersection( y_cols ):
-											st.warning( 'CCA predictor and target columns must be disjoint.' )
-											st.stop( )
-										if n_components > min( len( X_cols ), len( y_cols ) ):
-											st.warning( 'CCA components cannot exceed either input column count.' )
-											st.stop( )
-										selector = CCA( num=int( n_components ), scale=bool( scale ),
-											size=int( max_iter ) )
-										result = selector.fit_transform(
-											get_numeric_classification_subset( df_input,
-												X_cols ).to_numpy( ),
-											get_numeric_classification_subset( df_input,
-												y_cols ).to_numpy( ) )
-										df_output = commit_cca_columns( df_input, X_cols, y_cols, result )
-										st.session_state[ 'df_processed' ] = df_output.copy( )
-										commit_frame( df_output )
-										st.success( 'CCA Applied.' )
-										st.rerun( )
-
-							with a2:
-								if st.button( label='Reset', icon='🔁', key='classification_cca_reset',
-										use_container_width=True ):
-									clear_classification_processed_state( )
-									st.success( 'Processed data cleared.' )
+								else:
+									st.warning(
+										'Select an available target column for Select Best.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_selectbest_reset', use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Select-Percent', expanded=False ):
+					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
+						help=cfg.SELECT_PERCENT )
+					
+					options = get_classification_columns( numeric_only=True )
+					prune_classification_multiselect( 'classification_selectpercent_x_cols',
+						options )
+					X_cols = st.multiselect( 'Feature Columns', options=options,
+						key='classification_selectpercent_x_cols' )
+					
+					all_options = get_classification_columns( )
+					prune_classification_selectbox( 'classification_selectpercent_target_col',
+						all_options )
+					target_col = st.selectbox( 'Target Column', options=all_options,
+						key='classification_selectpercent_target_col' )
+					
+					score_name = st.selectbox( 'Score Function',
+						options=[ 'chi2', 'f_classif', 'f_regression', 'mutual_info_classif',
+							'mutual_info_regression' ],
+						key='classification_selectpercent_score_name' )
+					
+					percentile = st.slider( 'Percentile', min_value=1, max_value=100, value=10,
+						key='classification_selectpercent_percentile' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( 'Apply SelectPercent',
+								key='classification_selectpercent_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							X_cols = get_valid_classification_columns( X_cols, df_input )
+							if require_classification_columns( X_cols, 'Select Percent' ):
+								if target_col and target_col in df_input.columns:
+									selector = SelectPercent(
+										score_func=score_function_from_name( score_name ),
+										pct=int( percentile ) )
+									result = selector.fit_transform(
+										get_numeric_classification_subset( df_input,
+											X_cols ).to_numpy( ),
+										df_input[ target_col ].to_numpy( ) )
+									df_output = replace_columns( df_input, X_cols, result,
+										'select_percent' )
+									commit_classification_processed_frame( df_input, df_output,
+										X_cols, False )
+									st.success( 'SelectPercent applied.' )
 									st.rerun( )
-
-						with st.expander( 'Principle Component Analysis (PCA)', expanded=False ):
-							st.caption( 'Reducer Description', width='stretch', text_alignment='left',
-								help=cfg.PCA )
-
-							options = get_classification_columns( numeric_only=True )
-							prune_classification_multiselect( 'classification_pca_cols', options )
-							select_cols = st.multiselect( 'Columns', options=options,
-								key='classification_pca_cols' )
-
-							n_components = st.number_input( 'Components', min_value=1, value=2, step=1,
-								key='classification_pca_components' )
-
-							solver = st.selectbox( 'SVD Solver',
-								options=[ 'auto', 'full', 'randomized', 'covariance_eigh', 'arpack' ],
-								key='classification_pca_solver' )
-
-							a1, a2 = st.columns( 2 )
-							with a1:
-								if st.button( label='Apply', icon='✔️', key='classification_pca_apply',
-										use_container_width=True ):
-									df_input = get_classification_pipeline_frame( )
-									select_cols = get_valid_classification_columns( select_cols, df_input )
-									if require_classification_columns( select_cols, 'PCA' ):
-										selector = PCA( num=int( n_components ), solver=solver )
-										result = selector.fit_transform(
-											get_numeric_classification_subset( df_input,
-												select_cols ).to_numpy( ) )
-										df_output = replace_columns( df_input, select_cols, result, 'pca' )
-										commit_classification_processed_frame( df_input, df_output,
-											select_cols, False )
-										st.success( 'PCA applied.' )
-										st.rerun( )
-
-							with a2:
-								if st.button( label='Reset', icon='🔁', key='classification_pca_reset',
-										use_container_width=True ):
-									clear_classification_processed_state( )
-									st.success( 'Processed data cleared.' )
+								else:
+									st.warning(
+										'Select an available target column for Select Percent.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='classification_selectpercent_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Sequential Back Selection (SBS)', expanded=False ):
+					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
+						help=cfg.SBS )
+					
+					options = get_classification_columns( numeric_only=True )
+					prune_classification_multiselect( 'classification_sbs_x_cols', options )
+					X_cols = st.multiselect( 'Feature Columns', options=options,
+						key='classification_sbs_x_cols' )
+					
+					all_options = get_classification_columns( )
+					prune_classification_selectbox( 'classification_sbs_target_col', all_options )
+					target_col = st.selectbox( 'Target Column', options=all_options,
+						key='classification_sbs_target_col' )
+					
+					k_features = st.number_input( 'Features To Retain', min_value=1, value=1,
+						step=1, key='classification_sbs_k_features' )
+					
+					test_size = st.slider( 'Validation Split', min_value=0.10, max_value=0.50,
+						value=0.25, step=0.05, key='classification_sbs_test_size' )
+					
+					random_state = st.number_input( 'Random State', min_value=0, value=1, step=1,
+						key='classification_sbs_random_state' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='classification_sbs_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							X_cols = get_valid_classification_columns( X_cols, df_input )
+							if require_classification_columns( X_cols, 'SBS' ):
+								if target_col and target_col in df_input.columns:
+									selector = SBS( classifier=KNeighborsClassifier( ),
+										k_features=int( min( k_features, len( X_cols ) ) ),
+										test_size=float( test_size ),
+										random_state=int( random_state ) )
+									X_input = get_numeric_classification_subset( df_input,
+										X_cols ).to_numpy( )
+									y_input = df_input[ target_col ].to_numpy( )
+									selector.fit( X_input, y_input )
+									result = selector.transform( X_input )
+									df_output = replace_columns( df_input, X_cols, result, 'sbs' )
+									commit_classification_processed_frame( df_input, df_output,
+										X_cols, False )
+									st.success( 'SBS applied.' )
 									st.rerun( )
-
-						render_embedding_controls( 'LDA', 'classification', df_working )
-					with nonlinear_tab:
-						for label in ( 'Locally Linear Embedding', 'Isomap', 'Laplacian Eigenmaps', 't-SNE' ):
-							render_embedding_controls( label, 'classification', df_working )
-		else:
-			st.button( 'Open Feature Engineering', icon='🛠️',
-				on_click=open_feature_engineering, args=(mode,) )
-
+								else:
+									st.warning( 'Select an available target column for SBS.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='classification_sbs_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+				
+				with st.expander( 'Recursive Feature Elimination (RFA)', expanded=False ):
+					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
+						help=cfg.RFE )
+					
+					options = get_classification_columns( numeric_only=True )
+					prune_classification_multiselect( 'classification_rfe_x_cols', options )
+					X_cols = st.multiselect( 'Feature Columns', options=options,
+						key='classification_rfe_x_cols' )
+					
+					all_options = get_classification_columns( )
+					prune_classification_selectbox( 'classification_rfe_target_col', all_options )
+					target_col = st.selectbox( 'Target Column', options=all_options,
+						key='classification_rfe_target_col' )
+					
+					k_features = st.number_input( 'Features To Retain', min_value=1, value=1,
+						step=1, key='classification_rfe_k_features' )
+					
+					verbose = st.number_input( 'Verbose', min_value=0, value=0, step=1,
+						key='classification_rfe_verbose' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='classification_rfe_apply',
+								use_container_width=True ):
+							df_input = get_classification_pipeline_frame( )
+							X_cols = get_valid_classification_columns( X_cols, df_input )
+							if require_classification_columns( X_cols, 'RFE' ):
+								if target_col and target_col in df_input.columns:
+									selector = RFE(
+										estimator=DecisionTreeClassifier( random_state=42 ), k_features=int( min( k_features, len( X_cols ) ) ),
+										verbose=int( verbose ) )
+									X_input = get_numeric_classification_subset( df_input,
+										X_cols ).to_numpy( )
+									y_input = df_input[ target_col ].to_numpy( )
+									selector.fit( X_input, y_input )
+									result = selector.transform( X_input )
+									df_output = replace_columns( df_input, X_cols, result, 'rfe' )
+									commit_classification_processed_frame( df_input, df_output,
+										X_cols, False )
+									st.success( 'RFE applied.' )
+									st.rerun( )
+								else:
+									st.warning( 'Select an available target column for RFE.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='classification_rfe_reset',
+								use_container_width=True ):
+							clear_classification_processed_state( )
+							st.success( 'Processed data cleared.' )
+							st.rerun( )
+		
 		blue_divider( )
 		df_processed = st.session_state.get( 'df_processed', pd.DataFrame( ) )
 		if not has_classification_frame( df_processed ):
 			df_processed = df_working.copy( )
 		
-		if preprocessing_steps:
-			st.markdown( '##### Model Inputs' )
-			df_inputs = df_working[ preprocessing_features + preprocessing_targets ]
-			render_data_editor( df_inputs, key='classification_preprocessing_inputs', disabled=True )
-		else:
-			st.markdown( '##### Processed Data' )
-			st.caption(
-				f'Samples: {len( df_processed ):,} | Features: {len( df_processed.columns ):,}' )
-			render_data_editor( df_processed, key='classification_processed_data' )
-		if feature_engineering:
-			render_preprocessing_settings( mode, df_working )
-			st.button( f'Use Prepared Data in {mode}', icon='➡️',
-				on_click=use_feature_engineering_data, args=(mode,) )
-			st.stop( )
+		st.markdown( '##### Processed Data' )
+		st.caption(
+			f'Samples: {len( df_processed ):,} | Features: {len( df_processed.columns ):,}' )
+		render_data_editor( df_processed, key='classification_processed_data' )
 		
 		# ------------------------------------------------------------------
 		# MODEL TRAINING
 		# ------------------------------------------------------------------
-		if preprocessing_steps:
-			df_processed = df_working
-
 		blue_divider( )
 		st.markdown( '##### Model Training', help=cfg.CLASSIFICATION_MODELS )
 		
-		active_features = preprocessing_features.copy( ) if preprocessing_steps else [
-			ftr for ftr in st.session_state.get( 'features', [ ] ) if ftr in df_processed.columns ]
-		active_targets = preprocessing_targets.copy( ) if preprocessing_steps else [
-			tgt for tgt in st.session_state.get( 'targets', [ ] ) if tgt in df_processed.columns ]
+		active_features = [ ftr for ftr in st.session_state.get( 'features', [ ] ) if
+			ftr in df_processed.columns ]
+		
+		active_targets = [ tgt for tgt in st.session_state.get( 'targets', [ ] ) if
+			tgt in df_processed.columns ]
 		
 		st.session_state[ 'active_features' ] = active_features
 		st.session_state[ 'active_targets' ] = active_targets
@@ -7914,9 +7425,7 @@ elif mode == 'Classification Models':
 		if set( active_features ).intersection( active_targets ):
 			st.warning( '⚠️ Classification predictors and targets must be disjoint.' )
 			st.stop( )
-		if preprocessing_steps:
-			st.caption( 'Fitted preprocessing: ' + ' → '.join( step[ 0 ] for step in preprocessing_steps ) )
-		if not preprocessing_steps and not is_unmodified_model_input( df_working, df_processed, active_features + active_targets ):
+		if not is_unmodified_model_input( df_working, df_processed, active_features + active_targets ):
 			st.warning( 'Feature engineering was applied before the train/test split. '
 				'Performance scores may be optimistic and are not independent validation.' )
 			if not st.checkbox( 'Allow exploratory model evaluation', value=False,
@@ -7928,24 +7437,20 @@ elif mode == 'Classification Models':
 		
 		target_name = active_targets[ 0 ]
 		df_model = df_processed[ active_features + [ target_name ] ].copy( )
-		df_model = df_model.dropna( subset=[ target_name ] if preprocessing_steps else
-			active_features + [ target_name ] ).copy( )
+		df_model = df_model.dropna( subset=active_features + [ target_name ] ).copy( )
 		st.session_state[ 'df_model' ] = df_model.copy( )
 		X_data = df_model[ active_features ].copy( )
 		st.session_state[ 'X_data' ] = X_data.copy( )
-		if preprocessing_steps:
-			X = X_data
-		else:
-			for col in X_data.columns:
-				X_data[ col ] = pd.to_numeric( X_data[ col ], errors='coerce' )
-
-			if X_data.isna( ).any( ).any( ):
-				st.warning( '⚠️ One or more feature columns are still non-numeric after preprocessing.'
-				            'Apply the appropriate encoder/transformer before training.' )
-				st.stop( )
-
-			# Create training matrix and target vector
-			X = X_data.to_numpy( dtype=float )
+		for col in X_data.columns:
+			X_data[ col ] = pd.to_numeric( X_data[ col ], errors='coerce' )
+		
+		if X_data.isna( ).any( ).any( ):
+			st.warning( '⚠️ One or more feature columns are still non-numeric after preprocessing.'
+			            'Apply the appropriate encoder/transformer before training.' )
+			st.stop( )
+		
+		# Create training matrix and target vector
+		X = X_data.to_numpy( dtype=float )
 		y_series = df_model[ target_name ].copy( )
 		st.session_state[ 'y_series' ] = y_series.copy( )
 		if isinstance( y_series, pd.DataFrame ):
@@ -8116,10 +7621,6 @@ elif mode == 'Classification Models':
 							size=float( perceptron_test_size ),
 							random=int( perceptron_random_state ) )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, True )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -8288,10 +7789,6 @@ elif mode == 'Classification Models':
 							size=float( least_squares_test_size ),
 							random=int( least_squares_random_state ) )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, True )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -8436,10 +7933,6 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( logistic_test_size ), random=int( logistic_random_state ) )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, True )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -8590,10 +8083,6 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( ridge_test_size ), random=int( ridge_random_state ) )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, True )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -8754,10 +8243,6 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( lasso_test_size ), random=int( lasso_random_state ) )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, True )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -8956,10 +8441,6 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( gradient_test_size ), random=int( gradient_random_state ) )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, True )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -9148,10 +8629,6 @@ elif mode == 'Classification Models':
 							            'samples after the train/test split.' )
 							st.stop( )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, True )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -9319,10 +8796,6 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( svm_test_size ), random=int( svm_random_state ) )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, True )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -9496,10 +8969,6 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( tree_test_size ), random=int( tree_random_state ) )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, True )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -9671,10 +9140,6 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( forest_test_size ), random=int( forest_random_state ) )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, True )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -9836,10 +9301,6 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( gb_test_size ), random=int( gb_random_state ) )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, True )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -9990,10 +9451,6 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( ab_test_size ), random=int( ab_random_state ) )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, True )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -10134,10 +9591,6 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( bag_test_size ), random=int( bag_random_state ) )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, True )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -10330,10 +9783,6 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( vote_test_size ), random=int( vote_random_state ) )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, True )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -10535,10 +9984,6 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( stack_test_size ), random=int( stack_random_state ) )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, True )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -10720,10 +10165,6 @@ elif mode == 'Classification Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( mlp_test_size ), random=int( mlp_random_state ) )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, True )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -10991,8 +10432,7 @@ elif mode == 'Regression Models':
 	
 	left, center, right = st.columns( [ 0.025, 0.95, 0.025 ] )
 	with center:
-		if not feature_engineering:
-			st.subheader( cfg.MODE[ 'Regression Models' ] )
+		st.subheader( cfg.MODE[ 'Regression Models' ] )
 		st.caption( 'Predictive Models for Continuous Values' )
 		st.divider( )
 		
@@ -11063,13 +10503,8 @@ elif mode == 'Regression Models':
 						'⚠️ The selected feature and target columns contain no observations.' )
 					st.stop( )
 				
-				clear_keys( [ f'preprocessing_{mode}_{name}'
-					for name in ( 'features', 'target', 'columns' ) ] )
-				st.session_state.pop( 'model_preprocessing', None )
-				preprocessing_steps = [ ]
 				st.session_state[ 'features' ] = features.copy( )
 				st.session_state[ 'targets' ] = [ target ]
-				st.session_state[ 'feature_engineering_working_targets' ] = st.session_state[ 'targets' ].copy( )
 				st.session_state[ 'selected_all' ] = selected_all.copy( )
 				st.session_state[ 'df_working' ] = df_working.copy( )
 				st.session_state[ 'df_processed' ] = pd.DataFrame( )
@@ -11097,9 +10532,6 @@ elif mode == 'Regression Models':
 		with sel_b2:
 			if st.button( 'Reset Working Dataset', icon='🔁', key='regression_reset_to_original',
 					use_container_width=True ):
-				st.session_state.pop( 'model_preprocessing', None )
-				preprocessing_steps = [ ]
-				st.session_state.pop( 'feature_engineering_working_targets', None )
 				reset_regression_mode_state( )
 				st.success( 'Regression working data reset.' )
 				st.rerun( )
@@ -11137,1399 +10569,1377 @@ elif mode == 'Regression Models':
 		
 		render_data_editor( df_working, key='regression_working_data', use_container_width=True )
 		
-		if feature_engineering:
-			blue_divider( )
-			feature_c1, feature_c2 = st.columns( [ 0.50, 0.50 ], border=True )
-			with feature_c1:
-				with st.expander( label='Data Scaling', icon='⚖️', key='regression_scalers' ):
-					with st.expander( 'Standard Scaler', expanded=False ):
-						st.caption( 'Scaler Description', width='stretch', text_alignment='left',
-							help=cfg.STANDARD_SCALER )
-
-						columns = st.multiselect( 'Columns', options=df_working.columns,
-							key='regression_standard_scaler_cols' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', use_container_width=True,
-									key='regression_standard_scaler_apply' ):
-								if columns:
-									scaler = StandardScaler( )
-									df_processed = df_working.copy( )
-									result = scaler.fit_transform(
-										df_processed[ columns ].to_numpy( ) )
-									df_processed[ columns ] = result
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'Standard Scaler applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='regression_standard_reset',
-									use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-					with st.expander( 'Min-Max Scaler', expanded=False ):
-						st.caption( 'Scaler Description', width='stretch', text_alignment='left',
-							help=cfg.MINMAX_SCALER )
-
-						scale_cols = st.multiselect( 'Columns', options=df_working.columns,
-							key='regression_minmax_scaler_cols' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='regression_minmax_apply',
-									use_container_width=True ):
-								if scale_cols:
-									scaler = MinMaxScaler( )
-									df_processed = df_working.copy( )
-									result = scaler.fit_transform(
-										df_processed[ scale_cols ].to_numpy( ) )
-									df_processed[ scale_cols ] = result
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'Min-Max Scaler applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔄',
-									key='regression_minmax_scaler_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ]=None
-								df_processed = None
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Robust Scaler', expanded=False ):
-						st.caption( 'Scaler Description', width='stretch', text_alignment='left',
-							help=cfg.ROBUST_SCALER )
-
-						scale_cols = st.multiselect( 'Columns', options=df_working.columns,
-							key='regression_robust_scaler_cols' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='regression_robust_apply',
-									use_container_width=True ):
-								if scale_cols:
-									scaler = RobustScaler( )
-									df_processed = df_working.copy( )
-									result = scaler.fit_transform(
-										df_processed[ scale_cols ].to_numpy( ) )
-
-									df_processed[ scale_cols ] = result
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'Robust Scaler applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='regression_robust_scaler_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ]=None
-								df_processed = None
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Normal Scaler', expanded=False ):
-						st.caption( 'Scaler Description', width='stretch', text_alignment='left',
-							help=cfg.NORMAL_SCALER )
-						scale_cols = st.multiselect( 'Columns', options=df_working.columns,
-							key='regression_normal_scaler_cols' )
-
-						norm = st.selectbox( 'Norm', options=[ 'l1', 'l2', 'max' ], index=1,
-							key='regression_normal_scaler_norm' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='regression_normal_scaler_apply', use_container_width=True ):
-								if scale_cols:
-									scaler = NormalScaler( norm=norm )
-									df_processed = df_working.copy( )
-									result = scaler.fit_transform(
-										df_processed[ scale_cols ].to_numpy( ) )
-
-									df_processed[ columns ] = result
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'NormalScaler applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='regression_normal_scaler_reset',
-									use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-					with st.expander( 'Max-Absolute Scaler', expanded=False ):
-						st.caption( 'Scaler Description', width='stretch', text_alignment='left',
-							help=cfg.MAXABS_SCALER )
-
-						scale_cols = st.multiselect( 'Columns', options=df_working.columns,
-							key='regression_maxabs_scaler_cols' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='regression_maxabs_scaler_apply', use_container_width=True ):
-								if scale_cols:
-									scaler = MaxAbsScaler( )
-									df_processed = df_working.copy( )
-									result = scaler.fit_transform(
-										df_processed[ scale_cols ].to_numpy( ) )
-									df_processed[ columns ] = result
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'MaxAbsScaler applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='regression_maxabs_scaler_reset',
-									use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-				with st.expander( label='Data Imputation', icon='🧹', key='regression_imputers' ):
-					with st.expander( 'Mean Imputer', expanded=False ):
-						st.caption( 'Imputer Description', width='stretch', text_alignment='left',
-							help=cfg.MEAN_IMPUTER )
-
-						impute_cols = st.multiselect( 'Columns', options=df_working.columns,
-							key='regression_mean_imputer_cols' )
-
-						add_indicator = st.checkbox( 'Add Indicator Columns', value=False,
-							key='regression_mean_imputer_indicator' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='regression_mean_imputer_apply',
-									use_container_width=True ):
-								if impute_cols:
-									imputer = MeanImputer( strategy='mean',
-										add_indicator=add_indicator )
-
-									df_processed = df_working.copy( )
-									result = imputer.fit_transform(
-										df_processed[ impute_cols ].to_numpy( ) )
-
-									df_processed = replace_columns( df_processed, impute_cols, result,
-										'mean_imputer' )
-
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'MeanImputer applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='regression_mean_imputer_reset',
-									use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-					with st.expander( 'Nearest Neighbor Imputer', expanded=False ):
-						st.caption( 'Imputer Description', width='stretch', text_alignment='left',
-							help=cfg.NEAREST_NEIGHBOR_IMPUTER )
-
-						impute_cols = st.multiselect( 'Columns', options=df_working.columns,
-							key='regression_nearest_imputer_cols' )
-
-						neighbors = st.number_input( 'Neighbors', min_value=1, value=5, step=1,
-							key='regression_nearest_imputer_neighbors' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='regression_nearest_imputer_apply', use_container_width=True ):
-								if impute_cols:
-									imputer = NearestImputer( neighbors=int( neighbors ) )
-									df_processed = df_working.copy( )
-									result = imputer.fit_transform(
-										df_processed[ impute_cols ].to_numpy( ) )
-
-									df_processed = replace_columns( df_processed, impute_cols, result,
-										'nearest_imputer' )
-
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'Nearest Imputer applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='regression_nearest_imputer_reset', use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-					with st.expander( 'Iterative Imputer', expanded=False ):
-						st.caption( 'Imputer Description', width='stretch', text_alignment='left',
-							help=cfg.ITERATIVE_IMPUTER )
-
-						impute_cols = st.multiselect( 'Columns', options=df_working.columns,
-							key='regression_iterative_imputer_cols' )
-
-						max_iter = st.number_input( 'Max Iterations', min_value=1, value=10, step=1,
-							key='regression_iterative_imputer_max_iter' )
-
-						random_state = st.number_input( 'Random State', min_value=0, value=0, step=1,
-							key='regression_iterative_imputer_random_state' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( 'Apply Iterative Imputer', icon='✔️',
-									key='regression_iterative_imputer_apply',
-									use_container_width=True ):
-								if impute_cols:
-									imputer = IterativeImputer( max_iter=int( max_iter ),
-										random_state=int( random_state ) )
-									result = imputer.fit_transform(
-										df_processed[ impute_cols ].to_numpy( ) )
-
-									df_processed = replace_columns( df_processed, impute_cols, result,
-										'iterative_imputer' )
-
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'Iterative Imputer applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='regression_iterative_imputer_reset',
-									use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-					with st.expander( 'Simple Imputer', expanded=False ):
-						st.caption( 'Imputer Description', width='stretch', text_alignment='left',
-							help=cfg.SIMPLE_IMPUTER )
-
-						impute_cols = st.multiselect( 'Columns', options=df_working.columns,
-							key='regression_simple_imputer_cols' )
-
-						strategy = st.selectbox( 'Strategy',
-							options=[ 'mean', 'median', 'most_frequent', 'constant' ],
-							key='regression_simple_imputer_strategy' )
-
-						fill_value = st.text_input( 'Fill Value', value='0.0',
-							key='regression_simple_imputer_fill_value' )
-
-						add_indicator = st.checkbox( 'Add Indicator Columns', value=False,
-							key='regression_simple_imputer_indicator' )
-
-						keep_empty_features = st.checkbox( 'Keep Empty Features', value=False,
-							key='regression_simple_imputer_keep_empty' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( 'Apply SimpleImputer', icon='✔️',
-									key='regression_simpleimputer_apply', use_container_width=True ):
-								if impute_cols:
-									if strategy in [ 'mean', 'median' ]:
-										df_input = df_processed[ impute_cols ].apply( pd.to_numeric,
-											errors='coerce' )
-										fill_object: object = 0.0
-									elif strategy == 'constant':
-										df_input = df_processed[ impute_cols ].copy( )
-										fill_object = fill_value
-									else:
-										df_input = df_processed[ impute_cols ].copy( )
-										fill_object = fill_value
-
-									imputer = SimpleImputer( strategy=strategy, fill_value=fill_object,
-										add_indicator=add_indicator,
-										keep_empty_features=keep_empty_features )
-
-									result = imputer.fit_transform( df_input.to_numpy( ) )
-									df_processed = replace_columns( df_processed, impute_cols, result,
-										'simple_imputer' )
-
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'Simple Imputer Applied' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='regression_simple_imputer_reset', use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-				with st.expander( label='Data Encoding', icon='🔣', key='regression_encoders' ):
-					with st.expander( 'One-Hot Encoder', expanded=False ):
-						st.caption( 'Encoder Description', width='stretch', text_alignment='left',
-							help=cfg.ONEHOT_ENCODER )
-
-						encode_cols = st.multiselect( 'Columns', options=df_working.columns,
-							key='regression_onehot_cols' )
-
-						sparse = st.checkbox( 'Sparse Output', value=False,
-							key='regression_onehot_sparse' )
-
-						unknown = st.selectbox( 'Unknown Category Handling',
-							options=[ 'ignore', 'error' ], index=0, key='regression_onehot_unknown' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='regression_onehot_apply',
-									use_container_width=True ):
-								if encode_cols:
-									encoder = OneHotEncoder( sparse=bool( sparse ), unknown=unknown )
-									result = encoder.fit_transform(
-										df_processed[ encode_cols ].astype( str ).to_numpy( ) )
-
-									df_processed = replace_columns( df_processed, encode_cols, result,
-										'onehot' )
-
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'One-Hot Encoder applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='regression_onehot_reset',
-									use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-					with st.expander( 'Ordinal Encoder', expanded=False ):
-						st.caption( 'Encoder Description', width='stretch', text_alignment='left',
-							help=cfg.ORDINAL_ENCODER )
-
-						encode_cols = st.multiselect( 'Columns', options=df_working.columns,
-							key='regression_ordinal_cols' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='regression_ordinal_apply',
-									use_container_width=True ):
-								if encode_cols:
-									encoder = OrdinalEncoder( )
-									result = encoder.fit_transform(
-										df_processed[ encode_cols ].astype( str ).to_numpy( ) )
-									df_processed[ encode_cols ] = result
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'Ordinal Encoder Applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='regression_ordinal_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Label Encoder', expanded=False ):
-						st.caption( 'Encoder Description', width='stretch', text_alignment='left',
-							help=cfg.LABEL_ENCODER )
-
-						target_col = st.selectbox( 'Column', options=df_working.columns,
-							key='regression_label_encoder_col' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='regression_label_encoder_apply', use_container_width=True ):
-								if target_col:
-									encoder = LabelEncoder( )
-									result = encoder.fit_transform(
-										df_processed[ target_col ].astype( str ).to_numpy( ) )
-
-									df_processed[ target_col ] = result
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'Label Encoder Applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='regression_label_encoder_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-						st.session_state[ 'df_processed' ] = df_processed
-
-					with st.expander( 'Target Encoder', expanded=False ):
-						st.caption( 'Encoder Description', width='stretch', text_alignment='left',
-							help=cfg.TARGET_ENCODER )
-
-						encode_cols = st.multiselect( 'Categorical Feature Columns',
-							options=df_working.columns, key='regression_target_encoder_cols' )
-
-						target_col = st.selectbox( 'Target Column', options=df_working.columns,
-							key='regression_target_encoder_target_col' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='regression_target_encoder_apply', use_container_width=True ):
-								if encode_cols and target_col:
-									df_processed = df_working.copy( )
-									encoder = TargetEncoder( )
-									X_enc = df_processed[ encode_cols ].astype( str ).to_numpy( )
-									y_enc = df_processed[ target_col ].to_numpy( )
-									result = encoder.fit_transform( X_enc, y_enc )
-
-									df_processed = replace_columns( df_processed, encode_cols, result,
-										'target_encoder' )
-
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'Target Encoder Applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='regression_target_encoder_reset', use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-					with st.expander( 'Polynomial Features', expanded=False ):
-						st.caption( 'Encoder Description', width='stretch', text_alignment='left',
-							help=cfg.POLYNOMIAL_FEATURES )
-
-						poly_cols = st.multiselect( 'Columns', options=df_working.columns,
-							key='regression_polynomial_cols' )
-
-						degree = st.slider( 'Degree', min_value=2, max_value=4, value=2,
-							key='regression_polynomial_degree' )
-
-						interaction = st.checkbox( 'Interaction Only', value=True,
-							key='regression_polynomial_interaction' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='regression_polynomial_apply',
-									use_container_width=True ):
-								if poly_cols:
-									df_processed = df_working.copy( )
-									encoder = PolynomialFeatures( degree=int( degree ),
-										interaction=bool( interaction ) )
-
-									result = encoder.fit_transform(
-										df_processed[ poly_cols ].to_numpy( ) )
-
-									df_processed = replace_columns( df_processed, poly_cols, result,
-										'polynomial' )
-
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'PolynomialFeatures applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='regression_polynomial_reset',
-									use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-			with feature_c2:
-				with st.expander( label='Data Transformation', icon='⚡',
-						key='regression_transformers' ):
-					with st.expander( 'Binarizer', expanded=False ):
-						st.caption( 'Transformer Description', width='stretch', text_alignment='left',
-							help=cfg.BINARIZER )
-
-						transform_cols = st.multiselect( 'Columns', options=df_working.columns,
-							key='regression_binarizer_cols' )
-
-						threshold = st.number_input( 'Threshold', value=0.0, step=0.1,
-							key='regression_binarizer_threshold' )
-
-						copy = st.checkbox( 'Copy', value=True, key='regression_binarizer_copy' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( 'Apply Binarizer', key='regression_binarizer_apply',
-									use_container_width=True ):
-								if transform_cols:
-									df_processed = df_working.copy( )
-									transformer = Binarizer( threshold=float( threshold ),
-										copy=bool( copy ) )
-
-									result = transformer.fit_transform(
-										df_processed[ transform_cols ].to_numpy( ) )
-
-									df_processed[ transform_cols ] = result
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'Binarizer applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='regression_binarizer_reset',
-									use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-					with st.expander( 'Label Binarizer', expanded=False ):
-						st.caption( 'Transformer Description', width='stretch', text_alignment='left',
-							help=cfg.LABEL_BINARIZER )
-
-						target_col = st.selectbox( 'Column', options=df_working.columns,
-							key='regression_label_binarizer_col' )
-
-						pos_label = st.number_input( 'Positive Label', value=1, step=1,
-							key='regression_label_binarizer_pos' )
-
-						neg_label = st.number_input( 'Negative Label', value=0, step=1,
-							key='regression_label_binarizer_neg' )
-
-						sparse_output = st.checkbox( 'Sparse Output', value=False,
-							key='regression_label_binarizer_sparse' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( 'Apply LabelBinarizer', key='regression_lblbinarizer_apply',
-									use_container_width=True ):
-								if target_col:
-									df_processed = df_working.copy( )
-									transformer = LabelBinarizer( pos_label=int( pos_label ),
-										neg_label=int( neg_label ),
-										sparse_output=bool( sparse_output ) )
-
-									result = transformer.fit_transform(
-										df_processed[ target_col ].astype( str ).to_numpy( ) )
-
-									df_processed = replace_columns( df_processed, [ target_col ],
-										result, 'label_binarizer' )
-
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'Label Binarizer Applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='regression_lblbinarizer_reset',
-									use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-					with st.expander( 'Multi-Label Binarizer', expanded=False ):
-						st.caption( 'Transformer Description', width='stretch', text_alignment='left',
-							help=cfg.MULTILABEL_BINARIZER )
-
-						target_col = st.selectbox( 'Column', options=df_working.columns,
-							key='regression_multilabel_binarizer_col' )
-
-						delimiter = st.text_input( 'Delimiter', value=',',
-							key='regression_multilabel_binarizer_delimiter' )
-
-						sparse_output = st.checkbox( 'Sparse Output', value=False,
-							key='regression_multilabel_binarizer_sparse' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='regression_multilabel_binarizer_apply',
-									use_container_width=True ):
-								if target_col:
-									df_processed = df_working.copy( )
-									y_multi = parse_multilabel_series( df_processed[ target_col ],
-										delimiter=delimiter )
-
-									transformer = MultiLabelBinarizer( classes=None,
-										sparse_output=bool( sparse_output ) )
-
-									result = transformer.fit_transform( y_multi )
-									df_processed = replace_columns( df_processed, [ target_col ],
-										result, 'multilabel_binarizer' )
-
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'Multi-Label Binarizer Applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='regression_multilabel_binarizer_reset',
-									use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-					with st.expander( 'TF-IDF Transformer', expanded=False ):
-						st.caption( 'Transformer Description', width='stretch', text_alignment='left',
-							help=cfg.TDIDF_TRANSFORMER )
-
-						text_count_cols = st.multiselect( 'Count Matrix Columns',
-							options=df_working.columns, key='regression_tfidf_transformer_cols' )
-
-						norm = st.selectbox( 'Norm', options=[ 'l1', 'l2', None ], index=1,
-							key='regression_tfidf_transformer_norm' )
-
-						use_idf = st.checkbox( 'Use IDF', value=True,
-							key='regression_tfidf_transformer_use_idf' )
-
-						smooth_idf = st.checkbox( 'Smooth IDF', value=True,
-							key='regression_tfidf_transformer_smooth_idf' )
-
-						sublinear_tf = st.checkbox( 'Sublinear TF', value=False,
-							key='regression_tfidf_transformer_sublinear' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='regression_tfidf_transformer_apply',
-									use_container_width=True ):
-								if text_count_cols:
-									df_processed = df_working.copy( )
-									transformer = TfidfTransformer( norm=norm, use_idf=bool( use_idf ),
-										smooth_idf=bool( smooth_idf ),
-										sublinear_tf=bool( sublinear_tf ) )
-
-									result = transformer.fit_transform(
-										df_processed[ text_count_cols ].apply( pd.to_numeric,
-											errors='coerce' ).fillna( 0.0 ).to_numpy( ) )
-
-									df_processed = replace_columns( df_processed, text_count_cols,
-										result, 'tfidf_transformer' )
-
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'TFIDF Transformer Applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='regression_tfidf_transformer_reset',
-									use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-					with st.expander( 'Column Transformer', expanded=False ):
-						st.caption( 'Transformer Description', width='stretch', text_alignment='left',
-							help=cfg.COLUMN_TRANSFORMER )
-
-						numeric_columns = st.multiselect( 'Numeric Columns',
-							options=df_working.columns,
-							key='regression_column_transformer_numeric_columns' )
-
-						categorical_columns = st.multiselect( 'Categorical Columns',
-							options=df_working.columns,
-							key='regression_column_transformer_categorical_columns' )
-
-						numeric_transform = st.selectbox( 'Numeric Transformer',
-							options=[ 'StandardScaler', 'MinMaxScaler', 'RobustScaler', 'MaxAbsScaler',
-								'Binarizer', 'None' ],
-							key='regression_column_transformer_numeric_transform' )
-
-						categorical_transform = st.selectbox( 'Categorical Transformer',
-							options=[ 'OneHotEncoder', 'OrdinalEncoder', 'None' ],
-							key='regression_column_transformer_categorical_transform' )
-
-						remainder = st.selectbox( 'Remainder', options=[ 'drop', 'passthrough' ],
-							key='regression_column_transformer_remainder' )
-
-						sparse_threshold = st.slider( 'Sparse Threshold', min_value=0.0, max_value=1.0,
-							value=0.3, key='regression_column_transformer_sparse_threshold' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( 'Apply Column Transformer',
-									key='regression_column_transformer_apply',
-									use_container_width=True ):
+		# -----------------------------------------------------------------
+		# Data Processing
+		# -----------------------------------------------------------------
+		blue_divider( )
+		st.markdown( '##### Feature-Engineering' )
+		feature_c1, feature_c2 = st.columns( [ 0.50, 0.50 ], border=True )
+		with feature_c1:
+			with st.expander( label='Data Scaling', icon='⚖️', key='regression_scalers' ):
+				with st.expander( 'Standard Scaler', expanded=False ):
+					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
+						help=cfg.STANDARD_SCALER )
+					
+					columns = st.multiselect( 'Columns', options=df_working.columns,
+						key='regression_standard_scaler_cols' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', use_container_width=True,
+								key='regression_standard_scaler_apply' ):
+							if columns:
+								scaler = StandardScaler( )
 								df_processed = df_working.copy( )
-								transformers = [ ]
-
-								if numeric_columns and numeric_transform != 'None':
-									if numeric_transform == 'StandardScaler':
-										numeric_model = StandardScaler( ).model
-									elif numeric_transform == 'MinMaxScaler':
-										numeric_model = MinMaxScaler( ).model
-									elif numeric_transform == 'RobustScaler':
-										numeric_model = RobustScaler( ).model
-									elif numeric_transform == 'MaxAbsScaler':
-										numeric_model = MaxAbsScaler( ).model
-									else:
-										numeric_model = Binarizer( ).model
-
-									transformers.append( ('numeric', numeric_model, numeric_columns) )
-
-								if categorical_columns and categorical_transform != 'None':
-									if categorical_transform == 'OneHotEncoder':
-										categorical_model = OneHotEncoder( sparse=False,
-											unknown='ignore' ).model
-									else:
-										categorical_model = OrdinalEncoder( ).model
-
-									transformers.append(
-										('categorical', categorical_model, categorical_columns) )
-
-								if transformers:
-									transformer = ColumnTransformer( transformers=transformers,
-										remainder=remainder, sparse_threshold=float(
-											sparse_threshold ),
-										n_jobs=None, transformer_weights=None, verbose=False )
-
-									result = transformer.fit_transform( df_processed )
-									df_processed = normalize_result_frame( result=result,
-										index=df_processed.index, prefix='column_transformer',
-										columns=None )
-
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'ColumnTransformer applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='regression_column_transformer_reset',
-									use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-				with st.expander( label='Feature Extraction', icon='⛏️', key='regression_extractors' ):
-					with st.expander( 'TF-IDF Vectorizer', expanded=False ):
-						st.caption( 'Transformer Description', width='stretch', text_alignment='left',
-							help=cfg.TDIDF_VECTORIZER )
-
-						text_cols = st.multiselect( 'Text Columns', options=df_working.columns,
-							key='regression_tfidf_vectorizer_cols' )
-
-						ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
-							key='regression_tfidf_vectorizer_ngram_max' )
-
-						max_features = st.number_input( 'Max Features', min_value=0, value=0, step=1,
-							key='regression_tfidf_vectorizer_max_features' )
-
-						use_idf = st.checkbox( 'Use IDF', value=True,
-							key='regression_tfidf_vectorizer_use_idf' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='regression_tfidf_vectorizer_apply',
-									use_container_width=True ):
-								if text_cols:
-									df_processed = df_working.copy( )
-									transformer = TfidfVectorizer( ngram_range=(1, int( ngram_max )),
-										max_features=None if int( max_features ) == 0 else int(
-											max_features ), use_idf=bool( use_idf ) )
-
-									df_processed = apply_text_vectorizer( df_processed, text_cols,
-										transformer, 'tfidf_vectorizer' )
-
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'TFIDF Vectorizer Applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='regression_tfidf_vectorizer_reset',
-									use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-					with st.expander( 'Count Vectorizer', expanded=False ):
-						st.caption( 'Transformer Description', width='stretch', text_alignment='left',
-							help=cfg.COUNT_VECTORIZER )
-
-						text_cols = st.multiselect( 'Text Columns', options=df_working.columns,
-							key='regression_count_vectorizer_cols' )
-
-						ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
-							key='regression_count_vectorizer_ngram_max' )
-
-						max_features = st.number_input( 'Max Features', min_value=0, value=0, step=1,
-							key='regression_count_vectorizer_max_features' )
-
-						binary = st.checkbox( 'Binary Counts', value=False,
-							key='regression_count_vectorizer_binary' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='regression_count_vectorizer_apply',
-									use_container_width=True ):
-								if text_cols:
-									df_processed = df_working.copy( )
-									transformer = CountVectorizer( ngram_range=(1, int( ngram_max )),
-										max_features=None if int( max_features ) == 0 else int(
-											max_features ), binary=bool( binary ) )
-
-									df_processed = apply_text_vectorizer( df_processed, text_cols,
-										transformer, 'count_vectorizer' )
-
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'Count Vectorizer Applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='regression_count_vectorizer_reset',
-									use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-					with st.expander( 'Hash Vectorizer', expanded=False ):
-						st.caption( 'Transformer Description', width='stretch', text_alignment='left',
-							help=cfg.HASH_VECTORIZER )
-
-						text_cols = st.multiselect( 'Text Columns', options=df_working.columns,
-							key='regression_hash_vectorizer_cols' )
-
-						n_features = st.number_input( 'Number of Features', min_value=8, value=1024,
-							step=8, key='regression_hash_vectorizer_n_features' )
-
-						ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
-							key='regression_hash_vectorizer_ngram_max' )
-
-						binary = st.checkbox( 'Binary', value=False,
-							key='regression_hash_vectorizer_binary' )
-
-						alternate_sign = st.checkbox( 'Alternate Sign', value=True,
-							key='regression_hash_vectorizer_alternate_sign' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='regression_hash_vectorizer_apply', use_container_width=True ):
-								if text_cols:
-									df_processed = df_working.copy( )
-									transformer = HashVectorizer( num=int( n_features ),
-										ngram_range=(1, int( ngram_max )), binary=bool( binary ),
-										alternate_sign=bool( alternate_sign ) )
-									df_processed = apply_text_vectorizer( df_processed, text_cols,
-										transformer, 'hash_vectorizer' )
-
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'HashVectorizer Applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='regression_hash_vectorizer_reset', use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-					with st.expander( 'Dictionary Vectorizer', expanded=False ):
-						st.caption( 'Transformer Description', width='stretch', text_alignment='left',
-							help=cfg.DICT_VECTORIZER )
-
-						dict_cols = st.multiselect( 'Columns', options=df_working.columns,
-							key='regression_dict_vectorizer_cols' )
-
-						separator = st.text_input( 'Separator', value='=',
-							key='regression_dict_vectorizer_separator' )
-
-						sparse = st.checkbox( 'Sparse Output', value=True,
-							key='regression_dict_vectorizer_sparse' )
-
-						sort = st.checkbox( 'Sort Feature Names', value=True,
-							key='regression_dict_vectorizer_sort' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='regression_dict_vectorizer_apply', use_container_width=True ):
-								if dict_cols:
-									df_processed = df_working.copy( )
-									transformer = DictVectorizer( dtype=np.float64,
-										separator=separator,
-										sparse=bool( sparse ), sort=bool( sort ) )
-
-									df_processed = apply_dict_transform( df_processed, dict_cols,
-										transformer, 'dict_vectorizer' )
-
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'DictVectorizer applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='regression_dict_vectorizer_reset', use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-					with st.expander( 'Feature Hasher', expanded=False ):
-						st.caption( 'Transformer Description', width='stretch', text_alignment='left',
-							help=cfg.FEATURE_HASHER )
-
-						hash_cols = st.multiselect( 'Columns', options=df_working.columns,
-							key='regression_feature_hasher_cols' )
-
-						n_features = st.number_input( 'Number of Features', min_value=8, value=1024,
-							step=8, key='regression_feature_hasher_n_features' )
-
-						alternate_sign = st.checkbox( 'Alternate Sign', value=True,
-							key='regression_feature_hasher_alternate_sign' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='regression_feature_hasher_apply', use_container_width=True ):
-								if hash_cols:
-									df_processed = df_working.copy( )
-									transformer = FeatureHasher( n_features=int( n_features ),
-										input_type='dict', dtype=np.float64,
-										alternate_sign=bool( alternate_sign ) )
-
-									df_processed = apply_dict_transform( df_processed, hash_cols,
-										transformer, 'feature_hasher' )
-
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'FeatureHasher applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='regression_feature_hasher_reset', use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-				with st.expander( label='Feature Selection', icon='🎚️',
-						key='regression_selectors' ):
-
-					with st.expander( 'Variance Threshold', expanded=False ):
-						st.caption( 'Reducer Description', width='stretch', text_alignment='left',
-							help=cfg.VARIANCE_THRESHOLD )
-
-						select_cols = st.multiselect( 'Columns', options=df_working.columns,
-							key='regression_variance_threshold_cols' )
-
-						threshold = st.number_input( 'Threshold', min_value=0.0, value=0.0, step=0.01,
-							key='regression_variance_threshold_value' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='regression_variance_threshold_apply',
-									use_container_width=True ):
-								if select_cols:
-									df_processed = df_working.copy( )
-									selector = VarianceThreshold( thresh=float( threshold ) )
-									result = selector.fit_transform(
-										df_processed[ select_cols ].to_numpy( ) )
-
-									df_processed = replace_columns( df_processed, select_cols, result,
-										'variance_threshold' )
-
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'VarianceThreshold applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='regression_variance_threshold_reset',
-									use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-					with st.expander( 'Select-Best', expanded=False ):
-						st.caption( 'Reducer Description', width='stretch', text_alignment='left',
-							help=cfg.SELECT_BEST )
-
-						X_cols = st.multiselect( 'Feature Columns', options=df_working.columns,
-							key='regression_selectbest_x_cols' )
-
-						target_col = st.selectbox( 'Target Column', options=df_working.columns,
-							key='regression_selectbest_target_col' )
-
-						score_name = st.selectbox( 'Score Function',
-							options=[ 'chi2', 'f_classif', 'f_regression', 'mutual_info_classif',
-								'mutual_info_regression' ], key='regression_selectbest_score_name' )
-
-						k_best = st.number_input( 'K', min_value=1, value=5, step=1,
-							key='regression_selectbest_k' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='regression_selectbest_apply',
-									use_container_width=True ):
-								if X_cols and target_col:
-									df_processed = df_working.copy( )
-									selector = SelectBest(
-										score_func=score_function_from_name( score_name ),
-										num=int( k_best ) )
-
-									X_input = df_processed[ X_cols ].apply( pd.to_numeric,
-										errors='coerce' ).fillna( 0.0 ).to_numpy( )
-
-									y_input = df_processed[ target_col ].to_numpy( )
-									result = selector.fit_transform( X_input, y_input )
-									df_processed = replace_columns( df_processed, X_cols, result,
-										'select_best' )
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'Select Best Applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='regression_selectbest_reset',
-									use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-					with st.expander( 'Select-Percent', expanded=False ):
-						st.caption( 'Reducer Description', width='stretch', text_alignment='left',
-							help=cfg.SELECT_PERCENT )
-
-						X_cols = st.multiselect( 'Feature Columns', options=df_working.columns,
-							key='regression_selectpercent_x_cols' )
-
-						target_col = st.selectbox( 'Target Column', options=df_working.columns,
-							key='regression_selectpercent_target_col' )
-
-						score_name = st.selectbox( 'Score Function',
-							options=[ 'chi2', 'f_classif', 'f_regression', 'mutual_info_classif',
-								'mutual_info_regression' ], key='regression_selectpercent_score_name' )
-
-						percentile = st.slider( 'Percentile', min_value=1, max_value=100, value=10,
-							key='regression_selectpercent_percentile' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( 'Apply SelectPercent', key='regression_selectpercent_apply',
-									use_container_width=True ):
-								if X_cols and target_col:
-									df_processed = df_working.copy( )
-									selector = SelectPercent(
-										score_func=score_function_from_name( score_name ),
-										pct=int( percentile ) )
-
-									X_input = df_processed[ X_cols ].apply( pd.to_numeric,
-										errors='coerce' ).fillna( 0.0 ).to_numpy( )
-
-									y_input = df_processed[ target_col ].to_numpy( )
-									result = selector.fit_transform( X_input, y_input )
-									df_processed = replace_columns( df_processed, X_cols, result,
-										'select_percent' )
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'SelectPercent applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='regression_selectpercent_reset',
-									use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-					with st.expander( 'Sequential Back Selection (SBS)', expanded=False ):
-						st.caption( 'Reducer Description', width='stretch', text_alignment='left',
-							help=cfg.SBS )
-
-						X_cols = st.multiselect( 'Feature Columns', options=df_working.columns,
-							key='regression_sbs_x_cols' )
-
-						target_col = st.selectbox( 'Target Column', options=df_working.columns,
-							key='regression_sbs_target_col' )
-
-						k_features = st.number_input( 'Features To Retain', min_value=1, value=1,
-							step=1, key='regression_sbs_k_features' )
-
-						test_size = st.slider( 'Validation Split', min_value=0.10, max_value=0.50,
-							value=0.25, step=0.05, key='regression_sbs_test_size' )
-
-						random_state = st.number_input( 'Random State', min_value=0, value=1, step=1,
-							key='regression_sbs_random_state' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='regression_sbs_apply',
-									use_container_width=True ):
-								if X_cols and target_col:
-									df_processed = df_working.copy( )
-									selector = SBS( classifier=KNeighborsRegressor( ), scoring=r2_score, k_features=int( k_features ),
-										test_size=float( test_size ), random_state=int( random_state
-										) )
-
-									X_input = df_processed[ X_cols ].apply( pd.to_numeric,
-										errors='coerce' ).fillna( 0.0 ).to_numpy( )
-
-									y_input = df_processed[ target_col ].to_numpy( )
-									selector.fit( X_input, y_input )
-									result = selector.transform( X_input )
-									df_processed = replace_columns( df_processed, X_cols, result,
-										'sbs' )
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'SBS applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='regression_sbs_reset',
-									use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-					with st.expander( 'Recursive Feature Elimination (RFA)', expanded=False ):
-						st.caption( 'Reducer Description', width='stretch', text_alignment='left',
-							help=cfg.RFE )
-
-						X_cols = st.multiselect( 'Feature Columns', options=df_working.columns,
-							key='regression_rfe_x_cols' )
-
-						target_col = st.selectbox( 'Target Column', options=df_working.columns,
-							key='regression_rfe_target_col' )
-
-						k_features = st.number_input( 'Features To Retain', min_value=1, value=1,
-							step=1, key='regression_rfe_k_features' )
-
-						verbose = st.number_input( 'Verbose', min_value=0, value=0, step=1,
-							key='regression_rfe_verbose' )
-
-						# Apply Button
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='regression_rfe_apply',
-									use_container_width=True ):
-								if X_cols and target_col:
-									df_processed = df_working.copy( )
-									selector = RFE( estimator=DecisionTreeRegressor( random_state=42 ), k_features=int( k_features ),
-										verbose=int( verbose ) )
-									X_input = df_processed[ X_cols ].apply( pd.to_numeric,
-										errors='coerce' ).fillna( 0.0 ).to_numpy( )
-
-									y_input = df_processed[ target_col ].to_numpy( )
-									selector.fit( X_input, y_input )
-									result = selector.transform( X_input )
-									df_processed = replace_columns( df_processed, X_cols, result,
-										'rfe' )
-									st.session_state[ 'df_processed' ] = df_processed.copy( )
-									commit_frame( df_processed )
-									st.success( 'RFE applied.' )
-
-						# Reset Button
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='regression_rfe_reset',
-									use_container_width=True ):
-								df_processed = None
-								st.session_state[ 'df_processed' ]=None
-								st.success( 'Reset Processed Data.' )
-								st.rerun( )
-
-				with st.expander( 'Dimensionality Reduction', icon='📐' ):
-					linear_tab, nonlinear_tab = st.tabs( [ 'Linear Projection', 'Nonlinear Embedding' ] )
-					with linear_tab:
-						with st.expander( 'Canonical Correlation Analysis (CCA)', expanded=False ):
-							st.caption( 'Reducer Description', width='stretch', text_alignment='left',
-								help=cfg.CCA )
-
-							X_cols = st.multiselect( 'Predictor Columns', options=df_working.columns,
-								key='regression_cca_x_cols' )
-
-							y_cols = st.multiselect( 'Target Columns', options=df_working.columns,
-								key='regression_cca_y_cols' )
-
-							n_components = st.number_input( 'Components', min_value=1, value=2, step=1,
-								key='regression_cca_components' )
-
-							scale = st.checkbox( 'Scale', value=True, key='regression_cca_scale' )
-
-							max_iter = st.number_input( 'Max Iterations', min_value=1, value=500, step=1,
-								key='regression_cca_max_iter' )
-
-							# Apply Button
-							a1, a2 = st.columns( 2 )
-							with a1:
-								if st.button( label='Apply', icon='✔️', key='regression_cca_apply',
-										use_container_width=True ):
-									if X_cols and y_cols:
-										df_processed = df_working.copy( )
-										if set( X_cols ).intersection( y_cols ):
-											st.warning( 'CCA predictor and target columns must be disjoint.' )
-											st.stop( )
-										if n_components > min( len( X_cols ), len( y_cols ) ):
-											st.warning( 'CCA components cannot exceed either input column count.' )
-											st.stop( )
-										selector = CCA( num=int( n_components ), scale=bool( scale ),
-											size=int( max_iter ) )
-
-										result = selector.fit_transform(
-											df_processed[ X_cols ].to_numpy( ),
-											df_processed[ y_cols ].to_numpy( ) )
-
-										df_processed = commit_cca_columns( df_processed, X_cols, y_cols, result )
-										st.session_state[ 'df_processed' ] = df_processed.copy( )
-										commit_frame( df_processed )
-										st.success( 'CCA Applied.' )
-
-							# Reset Button
-							with a2:
-								if st.button( label='Reset', icon='🔁', key='regression_cca_reset',
-										use_container_width=True ):
-									df_processed = None
-									st.session_state[ 'df_processed' ]=None
-									st.success( 'Reset Processed Data.' )
-									st.rerun( )
-
-						with st.expander( 'Principle Component Analysis (PCA)', expanded=False ):
-							st.caption( 'Reducer Description', width='stretch', text_alignment='left',
-								help=cfg.PCA )
-
-							select_cols = st.multiselect( 'Columns', options=df_working.columns,
-								key='regression_pca_cols' )
-
-							n_components = st.number_input( 'Components', min_value=1, value=2, step=1,
-								key='regression_pca_components' )
-
-							solver = st.selectbox( 'SVD Solver',
-								options=[ 'auto', 'full', 'randomized', 'covariance_eigh', 'arpack' ],
-								key='regression_pca_solver' )
-
-							# Apply Button
-							a1, a2 = st.columns( 2 )
-							with a1:
-								if st.button( label='Apply', icon='✔️', key='regression_pca_apply',
-										use_container_width=True ):
-									if select_cols:
-										df_processed = df_working.copy( )
-										selector = PCA( num=int( n_components ), solver=solver )
-
-										result = selector.fit_transform(
-											df_processed[ select_cols ].to_numpy( ) )
-
-										df_processed = replace_columns( df_processed, select_cols, result,
-											'pca' )
-										st.session_state[ 'df_processed' ] = df_processed.copy( )
-										commit_frame( df_processed )
-										st.success( 'PCA applied.' )
-
-							# Reset Button
-							with a2:
-								if st.button( label='Reset', icon='🔁', key='regression_pca_reset',
-										use_container_width=True ):
-									df_processed = None
-									st.session_state[ 'df_processed' ]=None
-									st.success( 'Reset Processed Data.' )
-									st.rerun( )
-
-					with nonlinear_tab:
-						for label in ( 'Locally Linear Embedding', 'Isomap', 'Laplacian Eigenmaps', 't-SNE' ):
-							render_embedding_controls( label, 'regression', df_working )
-		else:
-			st.button( 'Open Feature Engineering', icon='🛠️',
-				on_click=open_feature_engineering, args=(mode,) )
-
+								result = scaler.fit_transform(
+									df_processed[ columns ].to_numpy( ) )
+								df_processed[ columns ] = result
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'Standard Scaler applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='regression_standard_reset',
+								use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+				
+				with st.expander( 'Min-Max Scaler', expanded=False ):
+					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
+						help=cfg.MINMAX_SCALER )
+					
+					scale_cols = st.multiselect( 'Columns', options=df_working.columns,
+						key='regression_minmax_scaler_cols' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='regression_minmax_apply',
+								use_container_width=True ):
+							if scale_cols:
+								scaler = MinMaxScaler( )
+								df_processed = df_working.copy( )
+								result = scaler.fit_transform(
+									df_processed[ scale_cols ].to_numpy( ) )
+								df_processed[ scale_cols ] = result
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'Min-Max Scaler applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔄',
+								key='regression_minmax_scaler_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ]=None
+							df_processed = None
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Robust Scaler', expanded=False ):
+					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
+						help=cfg.ROBUST_SCALER )
+					
+					scale_cols = st.multiselect( 'Columns', options=df_working.columns,
+						key='regression_robust_scaler_cols' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='regression_robust_apply',
+								use_container_width=True ):
+							if scale_cols:
+								scaler = RobustScaler( )
+								df_processed = df_working.copy( )
+								result = scaler.fit_transform(
+									df_processed[ scale_cols ].to_numpy( ) )
+								
+								df_processed[ scale_cols ] = result
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'Robust Scaler applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='regression_robust_scaler_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ]=None
+							df_processed = None
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Normal Scaler', expanded=False ):
+					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
+						help=cfg.NORMAL_SCALER )
+					scale_cols = st.multiselect( 'Columns', options=df_working.columns,
+						key='regression_normal_scaler_cols' )
+					
+					norm = st.selectbox( 'Norm', options=[ 'l1', 'l2', 'max' ], index=1,
+						key='regression_normal_scaler_norm' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='regression_normal_scaler_apply', use_container_width=True ):
+							if scale_cols:
+								scaler = NormalScaler( norm=norm )
+								df_processed = df_working.copy( )
+								result = scaler.fit_transform(
+									df_processed[ scale_cols ].to_numpy( ) )
+								
+								df_processed[ columns ] = result
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'NormalScaler applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='regression_normal_scaler_reset',
+								use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+				
+				with st.expander( 'Max-Absolute Scaler', expanded=False ):
+					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
+						help=cfg.MAXABS_SCALER )
+					
+					scale_cols = st.multiselect( 'Columns', options=df_working.columns,
+						key='regression_maxabs_scaler_cols' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='regression_maxabs_scaler_apply', use_container_width=True ):
+							if scale_cols:
+								scaler = MaxAbsScaler( )
+								df_processed = df_working.copy( )
+								result = scaler.fit_transform(
+									df_processed[ scale_cols ].to_numpy( ) )
+								df_processed[ columns ] = result
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'MaxAbsScaler applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='regression_maxabs_scaler_reset',
+								use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+			
+			with st.expander( label='Data Imputation', icon='🧹', key='regression_imputers' ):
+				with st.expander( 'Mean Imputer', expanded=False ):
+					st.caption( 'Imputer Description', width='stretch', text_alignment='left',
+						help=cfg.MEAN_IMPUTER )
+					
+					impute_cols = st.multiselect( 'Columns', options=df_working.columns,
+						key='regression_mean_imputer_cols' )
+					
+					add_indicator = st.checkbox( 'Add Indicator Columns', value=False,
+						key='regression_mean_imputer_indicator' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='regression_mean_imputer_apply',
+								use_container_width=True ):
+							if impute_cols:
+								imputer = MeanImputer( strategy='mean',
+									add_indicator=add_indicator )
+								
+								df_processed = df_working.copy( )
+								result = imputer.fit_transform(
+									df_processed[ impute_cols ].to_numpy( ) )
+								
+								df_processed = replace_columns( df_processed, impute_cols, result,
+									'mean_imputer' )
+								
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'MeanImputer applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='regression_mean_imputer_reset',
+								use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+				
+				with st.expander( 'Nearest Neighbor Imputer', expanded=False ):
+					st.caption( 'Imputer Description', width='stretch', text_alignment='left',
+						help=cfg.NEAREST_NEIGHBOR_IMPUTER )
+					
+					impute_cols = st.multiselect( 'Columns', options=df_working.columns,
+						key='regression_nearest_imputer_cols' )
+					
+					neighbors = st.number_input( 'Neighbors', min_value=1, value=5, step=1,
+						key='regression_nearest_imputer_neighbors' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='regression_nearest_imputer_apply', use_container_width=True ):
+							if impute_cols:
+								imputer = NearestImputer( neighbors=int( neighbors ) )
+								df_processed = df_working.copy( )
+								result = imputer.fit_transform(
+									df_processed[ impute_cols ].to_numpy( ) )
+								
+								df_processed = replace_columns( df_processed, impute_cols, result,
+									'nearest_imputer' )
+								
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'Nearest Imputer applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='regression_nearest_imputer_reset', use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+				
+				with st.expander( 'Iterative Imputer', expanded=False ):
+					st.caption( 'Imputer Description', width='stretch', text_alignment='left',
+						help=cfg.ITERATIVE_IMPUTER )
+					
+					impute_cols = st.multiselect( 'Columns', options=df_working.columns,
+						key='regression_iterative_imputer_cols' )
+					
+					max_iter = st.number_input( 'Max Iterations', min_value=1, value=10, step=1,
+						key='regression_iterative_imputer_max_iter' )
+					
+					random_state = st.number_input( 'Random State', min_value=0, value=0, step=1,
+						key='regression_iterative_imputer_random_state' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( 'Apply Iterative Imputer', icon='✔️',
+								key='regression_iterative_imputer_apply',
+								use_container_width=True ):
+							if impute_cols:
+								imputer = IterativeImputer( max_iter=int( max_iter ),
+									random_state=int( random_state ) )
+								result = imputer.fit_transform(
+									df_processed[ impute_cols ].to_numpy( ) )
+								
+								df_processed = replace_columns( df_processed, impute_cols, result,
+									'iterative_imputer' )
+								
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'Iterative Imputer applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='regression_iterative_imputer_reset',
+								use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+				
+				with st.expander( 'Simple Imputer', expanded=False ):
+					st.caption( 'Imputer Description', width='stretch', text_alignment='left',
+						help=cfg.SIMPLE_IMPUTER )
+					
+					impute_cols = st.multiselect( 'Columns', options=df_working.columns,
+						key='regression_simple_imputer_cols' )
+					
+					strategy = st.selectbox( 'Strategy',
+						options=[ 'mean', 'median', 'most_frequent', 'constant' ],
+						key='regression_simple_imputer_strategy' )
+					
+					fill_value = st.text_input( 'Fill Value', value='0.0',
+						key='regression_simple_imputer_fill_value' )
+					
+					add_indicator = st.checkbox( 'Add Indicator Columns', value=False,
+						key='regression_simple_imputer_indicator' )
+					
+					keep_empty_features = st.checkbox( 'Keep Empty Features', value=False,
+						key='regression_simple_imputer_keep_empty' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( 'Apply SimpleImputer', icon='✔️',
+								key='regression_simpleimputer_apply', use_container_width=True ):
+							if impute_cols:
+								if strategy in [ 'mean', 'median' ]:
+									df_input = df_processed[ impute_cols ].apply( pd.to_numeric,
+										errors='coerce' )
+									fill_object: object = 0.0
+								elif strategy == 'constant':
+									df_input = df_processed[ impute_cols ].copy( )
+									fill_object = fill_value
+								else:
+									df_input = df_processed[ impute_cols ].copy( )
+									fill_object = fill_value
+								
+								imputer = SimpleImputer( strategy=strategy, fill_value=fill_object,
+									add_indicator=add_indicator,
+									keep_empty_features=keep_empty_features )
+								
+								result = imputer.fit_transform( df_input.to_numpy( ) )
+								df_processed = replace_columns( df_processed, impute_cols, result,
+									'simple_imputer' )
+								
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'Simple Imputer Applied' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='regression_simple_imputer_reset', use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+			
+			with st.expander( label='Data Encoding', icon='🔣', key='regression_encoders' ):
+				with st.expander( 'One-Hot Encoder', expanded=False ):
+					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
+						help=cfg.ONEHOT_ENCODER )
+					
+					encode_cols = st.multiselect( 'Columns', options=df_working.columns,
+						key='regression_onehot_cols' )
+					
+					sparse = st.checkbox( 'Sparse Output', value=False,
+						key='regression_onehot_sparse' )
+					
+					unknown = st.selectbox( 'Unknown Category Handling',
+						options=[ 'ignore', 'error' ], index=0, key='regression_onehot_unknown' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='regression_onehot_apply',
+								use_container_width=True ):
+							if encode_cols:
+								encoder = OneHotEncoder( sparse=bool( sparse ), unknown=unknown )
+								result = encoder.fit_transform(
+									df_processed[ encode_cols ].astype( str ).to_numpy( ) )
+								
+								df_processed = replace_columns( df_processed, encode_cols, result,
+									'onehot' )
+								
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'One-Hot Encoder applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='regression_onehot_reset',
+								use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+				
+				with st.expander( 'Ordinal Encoder', expanded=False ):
+					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
+						help=cfg.ORDINAL_ENCODER )
+					
+					encode_cols = st.multiselect( 'Columns', options=df_working.columns,
+						key='regression_ordinal_cols' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='regression_ordinal_apply',
+								use_container_width=True ):
+							if encode_cols:
+								encoder = OrdinalEncoder( )
+								result = encoder.fit_transform(
+									df_processed[ encode_cols ].astype( str ).to_numpy( ) )
+								df_processed[ encode_cols ] = result
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'Ordinal Encoder Applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='regression_ordinal_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Label Encoder', expanded=False ):
+					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
+						help=cfg.LABEL_ENCODER )
+					
+					target_col = st.selectbox( 'Column', options=df_working.columns,
+						key='regression_label_encoder_col' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='regression_label_encoder_apply', use_container_width=True ):
+							if target_col:
+								encoder = LabelEncoder( )
+								result = encoder.fit_transform(
+									df_processed[ target_col ].astype( str ).to_numpy( ) )
+								
+								df_processed[ target_col ] = result
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'Label Encoder Applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='regression_label_encoder_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+					
+					st.session_state[ 'df_processed' ] = df_processed
+				
+				with st.expander( 'Target Encoder', expanded=False ):
+					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
+						help=cfg.TARGET_ENCODER )
+					
+					encode_cols = st.multiselect( 'Categorical Feature Columns',
+						options=df_working.columns, key='regression_target_encoder_cols' )
+					
+					target_col = st.selectbox( 'Target Column', options=df_working.columns,
+						key='regression_target_encoder_target_col' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='regression_target_encoder_apply', use_container_width=True ):
+							if encode_cols and target_col:
+								df_processed = df_working.copy( )
+								encoder = TargetEncoder( )
+								X_enc = df_processed[ encode_cols ].astype( str ).to_numpy( )
+								y_enc = df_processed[ target_col ].to_numpy( )
+								result = encoder.fit_transform( X_enc, y_enc )
+								
+								df_processed = replace_columns( df_processed, encode_cols, result,
+									'target_encoder' )
+								
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'Target Encoder Applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='regression_target_encoder_reset', use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+				
+				with st.expander( 'Polynomial Features', expanded=False ):
+					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
+						help=cfg.POLYNOMIAL_FEATURES )
+					
+					poly_cols = st.multiselect( 'Columns', options=df_working.columns,
+						key='regression_polynomial_cols' )
+					
+					degree = st.slider( 'Degree', min_value=2, max_value=4, value=2,
+						key='regression_polynomial_degree' )
+					
+					interaction = st.checkbox( 'Interaction Only', value=True,
+						key='regression_polynomial_interaction' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='regression_polynomial_apply',
+								use_container_width=True ):
+							if poly_cols:
+								df_processed = df_working.copy( )
+								encoder = PolynomialFeatures( degree=int( degree ),
+									interaction=bool( interaction ) )
+								
+								result = encoder.fit_transform(
+									df_processed[ poly_cols ].to_numpy( ) )
+								
+								df_processed = replace_columns( df_processed, poly_cols, result,
+									'polynomial' )
+								
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'PolynomialFeatures applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='regression_polynomial_reset',
+								use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+		
+		with feature_c2:
+			with st.expander( label='Data Transformation', icon='⚡',
+					key='regression_transformers' ):
+				with st.expander( 'Binarizer', expanded=False ):
+					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
+						help=cfg.BINARIZER )
+					
+					transform_cols = st.multiselect( 'Columns', options=df_working.columns,
+						key='regression_binarizer_cols' )
+					
+					threshold = st.number_input( 'Threshold', value=0.0, step=0.1,
+						key='regression_binarizer_threshold' )
+					
+					copy = st.checkbox( 'Copy', value=True, key='regression_binarizer_copy' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( 'Apply Binarizer', key='regression_binarizer_apply',
+								use_container_width=True ):
+							if transform_cols:
+								df_processed = df_working.copy( )
+								transformer = Binarizer( threshold=float( threshold ),
+									copy=bool( copy ) )
+								
+								result = transformer.fit_transform(
+									df_processed[ transform_cols ].to_numpy( ) )
+								
+								df_processed[ transform_cols ] = result
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'Binarizer applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='regression_binarizer_reset',
+								use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+				
+				with st.expander( 'Label Binarizer', expanded=False ):
+					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
+						help=cfg.LABEL_BINARIZER )
+					
+					target_col = st.selectbox( 'Column', options=df_working.columns,
+						key='regression_label_binarizer_col' )
+					
+					pos_label = st.number_input( 'Positive Label', value=1, step=1,
+						key='regression_label_binarizer_pos' )
+					
+					neg_label = st.number_input( 'Negative Label', value=0, step=1,
+						key='regression_label_binarizer_neg' )
+					
+					sparse_output = st.checkbox( 'Sparse Output', value=False,
+						key='regression_label_binarizer_sparse' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( 'Apply LabelBinarizer', key='regression_lblbinarizer_apply',
+								use_container_width=True ):
+							if target_col:
+								df_processed = df_working.copy( )
+								transformer = LabelBinarizer( pos_label=int( pos_label ),
+									neg_label=int( neg_label ),
+									sparse_output=bool( sparse_output ) )
+								
+								result = transformer.fit_transform(
+									df_processed[ target_col ].astype( str ).to_numpy( ) )
+								
+								df_processed = replace_columns( df_processed, [ target_col ],
+									result, 'label_binarizer' )
+								
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'Label Binarizer Applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='regression_lblbinarizer_reset',
+								use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+				
+				with st.expander( 'Multi-Label Binarizer', expanded=False ):
+					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
+						help=cfg.MULTILABEL_BINARIZER )
+					
+					target_col = st.selectbox( 'Column', options=df_working.columns,
+						key='regression_multilabel_binarizer_col' )
+					
+					delimiter = st.text_input( 'Delimiter', value=',',
+						key='regression_multilabel_binarizer_delimiter' )
+					
+					sparse_output = st.checkbox( 'Sparse Output', value=False,
+						key='regression_multilabel_binarizer_sparse' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='regression_multilabel_binarizer_apply',
+								use_container_width=True ):
+							if target_col:
+								df_processed = df_working.copy( )
+								y_multi = parse_multilabel_series( df_processed[ target_col ],
+									delimiter=delimiter )
+								
+								transformer = MultiLabelBinarizer( classes=None,
+									sparse_output=bool( sparse_output ) )
+								
+								result = transformer.fit_transform( y_multi )
+								df_processed = replace_columns( df_processed, [ target_col ],
+									result, 'multilabel_binarizer' )
+								
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'Multi-Label Binarizer Applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='regression_multilabel_binarizer_reset',
+								use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+				
+				with st.expander( 'TF-IDF Transformer', expanded=False ):
+					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
+						help=cfg.TDIDF_TRANSFORMER )
+					
+					text_count_cols = st.multiselect( 'Count Matrix Columns',
+						options=df_working.columns, key='regression_tfidf_transformer_cols' )
+					
+					norm = st.selectbox( 'Norm', options=[ 'l1', 'l2', None ], index=1,
+						key='regression_tfidf_transformer_norm' )
+					
+					use_idf = st.checkbox( 'Use IDF', value=True,
+						key='regression_tfidf_transformer_use_idf' )
+					
+					smooth_idf = st.checkbox( 'Smooth IDF', value=True,
+						key='regression_tfidf_transformer_smooth_idf' )
+					
+					sublinear_tf = st.checkbox( 'Sublinear TF', value=False,
+						key='regression_tfidf_transformer_sublinear' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='regression_tfidf_transformer_apply',
+								use_container_width=True ):
+							if text_count_cols:
+								df_processed = df_working.copy( )
+								transformer = TfidfTransformer( norm=norm, use_idf=bool( use_idf ),
+									smooth_idf=bool( smooth_idf ),
+									sublinear_tf=bool( sublinear_tf ) )
+								
+								result = transformer.fit_transform(
+									df_processed[ text_count_cols ].apply( pd.to_numeric,
+										errors='coerce' ).fillna( 0.0 ).to_numpy( ) )
+								
+								df_processed = replace_columns( df_processed, text_count_cols,
+									result, 'tfidf_transformer' )
+								
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'TFIDF Transformer Applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='regression_tfidf_transformer_reset',
+								use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+				
+				with st.expander( 'Column Transformer', expanded=False ):
+					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
+						help=cfg.COLUMN_TRANSFORMER )
+					
+					numeric_columns = st.multiselect( 'Numeric Columns',
+						options=df_working.columns,
+						key='regression_column_transformer_numeric_columns' )
+					
+					categorical_columns = st.multiselect( 'Categorical Columns',
+						options=df_working.columns,
+						key='regression_column_transformer_categorical_columns' )
+					
+					numeric_transform = st.selectbox( 'Numeric Transformer',
+						options=[ 'StandardScaler', 'MinMaxScaler', 'RobustScaler', 'MaxAbsScaler',
+							'Binarizer', 'None' ],
+						key='regression_column_transformer_numeric_transform' )
+					
+					categorical_transform = st.selectbox( 'Categorical Transformer',
+						options=[ 'OneHotEncoder', 'OrdinalEncoder', 'None' ],
+						key='regression_column_transformer_categorical_transform' )
+					
+					remainder = st.selectbox( 'Remainder', options=[ 'drop', 'passthrough' ],
+						key='regression_column_transformer_remainder' )
+					
+					sparse_threshold = st.slider( 'Sparse Threshold', min_value=0.0, max_value=1.0,
+						value=0.3, key='regression_column_transformer_sparse_threshold' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( 'Apply Column Transformer',
+								key='regression_column_transformer_apply',
+								use_container_width=True ):
+							df_processed = df_working.copy( )
+							transformers = [ ]
+							
+							if numeric_columns and numeric_transform != 'None':
+								if numeric_transform == 'StandardScaler':
+									numeric_model = StandardScaler( ).model
+								elif numeric_transform == 'MinMaxScaler':
+									numeric_model = MinMaxScaler( ).model
+								elif numeric_transform == 'RobustScaler':
+									numeric_model = RobustScaler( ).model
+								elif numeric_transform == 'MaxAbsScaler':
+									numeric_model = MaxAbsScaler( ).model
+								else:
+									numeric_model = Binarizer( ).model
+								
+								transformers.append( ('numeric', numeric_model, numeric_columns) )
+							
+							if categorical_columns and categorical_transform != 'None':
+								if categorical_transform == 'OneHotEncoder':
+									categorical_model = OneHotEncoder( sparse=False,
+										unknown='ignore' ).model
+								else:
+									categorical_model = OrdinalEncoder( ).model
+								
+								transformers.append(
+									('categorical', categorical_model, categorical_columns) )
+							
+							if transformers:
+								transformer = ColumnTransformer( transformers=transformers,
+									remainder=remainder, sparse_threshold=float(
+										sparse_threshold ),
+									n_jobs=None, transformer_weights=None, verbose=False )
+								
+								result = transformer.fit_transform( df_processed )
+								df_processed = normalize_result_frame( result=result,
+									index=df_processed.index, prefix='column_transformer',
+									columns=None )
+								
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'ColumnTransformer applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='regression_column_transformer_reset',
+								use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+			
+			with st.expander( label='Feature Extration', icon='⛏️', key='regression_extractors' ):
+				with st.expander( 'TF-IDF Vectorizer', expanded=False ):
+					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
+						help=cfg.TDIDF_VECTORIZER )
+					
+					text_cols = st.multiselect( 'Text Columns', options=df_working.columns,
+						key='regression_tfidf_vectorizer_cols' )
+					
+					ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
+						key='regression_tfidf_vectorizer_ngram_max' )
+					
+					max_features = st.number_input( 'Max Features', min_value=0, value=0, step=1,
+						key='regression_tfidf_vectorizer_max_features' )
+					
+					use_idf = st.checkbox( 'Use IDF', value=True,
+						key='regression_tfidf_vectorizer_use_idf' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='regression_tfidf_vectorizer_apply',
+								use_container_width=True ):
+							if text_cols:
+								df_processed = df_working.copy( )
+								transformer = TfidfVectorizer( ngram_range=(1, int( ngram_max )),
+									max_features=None if int( max_features ) == 0 else int(
+										max_features ), use_idf=bool( use_idf ) )
+								
+								df_processed = apply_text_vectorizer( df_processed, text_cols,
+									transformer, 'tfidf_vectorizer' )
+								
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'TFIDF Vectorizer Applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='regression_tfidf_vectorizer_reset',
+								use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+				
+				with st.expander( 'Count Vectorizer', expanded=False ):
+					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
+						help=cfg.COUNT_VECTORIZER )
+					
+					text_cols = st.multiselect( 'Text Columns', options=df_working.columns,
+						key='regression_count_vectorizer_cols' )
+					
+					ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
+						key='regression_count_vectorizer_ngram_max' )
+					
+					max_features = st.number_input( 'Max Features', min_value=0, value=0, step=1,
+						key='regression_count_vectorizer_max_features' )
+					
+					binary = st.checkbox( 'Binary Counts', value=False,
+						key='regression_count_vectorizer_binary' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='regression_count_vectorizer_apply',
+								use_container_width=True ):
+							if text_cols:
+								df_processed = df_working.copy( )
+								transformer = CountVectorizer( ngram_range=(1, int( ngram_max )),
+									max_features=None if int( max_features ) == 0 else int(
+										max_features ), binary=bool( binary ) )
+								
+								df_processed = apply_text_vectorizer( df_processed, text_cols,
+									transformer, 'count_vectorizer' )
+								
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'Count Vectorizer Applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='regression_count_vectorizer_reset',
+								use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+				
+				with st.expander( 'Hash Vectorizer', expanded=False ):
+					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
+						help=cfg.HASH_VECTORIZER )
+					
+					text_cols = st.multiselect( 'Text Columns', options=df_working.columns,
+						key='regression_hash_vectorizer_cols' )
+					
+					n_features = st.number_input( 'Number of Features', min_value=8, value=1024,
+						step=8, key='regression_hash_vectorizer_n_features' )
+					
+					ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
+						key='regression_hash_vectorizer_ngram_max' )
+					
+					binary = st.checkbox( 'Binary', value=False,
+						key='regression_hash_vectorizer_binary' )
+					
+					alternate_sign = st.checkbox( 'Alternate Sign', value=True,
+						key='regression_hash_vectorizer_alternate_sign' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='regression_hash_vectorizer_apply', use_container_width=True ):
+							if text_cols:
+								df_processed = df_working.copy( )
+								transformer = HashVectorizer( num=int( n_features ),
+									ngram_range=(1, int( ngram_max )), binary=bool( binary ),
+									alternate_sign=bool( alternate_sign ) )
+								df_processed = apply_text_vectorizer( df_processed, text_cols,
+									transformer, 'hash_vectorizer' )
+								
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'HashVectorizer Applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='regression_hash_vectorizer_reset', use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+				
+				with st.expander( 'Dictionary Vectorizer', expanded=False ):
+					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
+						help=cfg.DICT_VECTORIZER )
+					
+					dict_cols = st.multiselect( 'Columns', options=df_working.columns,
+						key='regression_dict_vectorizer_cols' )
+					
+					separator = st.text_input( 'Separator', value='=',
+						key='regression_dict_vectorizer_separator' )
+					
+					sparse = st.checkbox( 'Sparse Output', value=True,
+						key='regression_dict_vectorizer_sparse' )
+					
+					sort = st.checkbox( 'Sort Feature Names', value=True,
+						key='regression_dict_vectorizer_sort' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='regression_dict_vectorizer_apply', use_container_width=True ):
+							if dict_cols:
+								df_processed = df_working.copy( )
+								transformer = DictVectorizer( dtype=np.float64,
+									separator=separator,
+									sparse=bool( sparse ), sort=bool( sort ) )
+								
+								df_processed = apply_dict_transform( df_processed, dict_cols,
+									transformer, 'dict_vectorizer' )
+								
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'DictVectorizer applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='regression_dict_vectorizer_reset', use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+				
+				with st.expander( 'Feature Hasher', expanded=False ):
+					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
+						help=cfg.FEATURE_HASHER )
+					
+					hash_cols = st.multiselect( 'Columns', options=df_working.columns,
+						key='regression_feature_hasher_cols' )
+					
+					n_features = st.number_input( 'Number of Features', min_value=8, value=1024,
+						step=8, key='regression_feature_hasher_n_features' )
+					
+					alternate_sign = st.checkbox( 'Alternate Sign', value=True,
+						key='regression_feature_hasher_alternate_sign' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='regression_feature_hasher_apply', use_container_width=True ):
+							if hash_cols:
+								df_processed = df_working.copy( )
+								transformer = FeatureHasher( n_features=int( n_features ),
+									input_type='dict', dtype=np.float64,
+									alternate_sign=bool( alternate_sign ) )
+								
+								df_processed = apply_dict_transform( df_processed, hash_cols,
+									transformer, 'feature_hasher' )
+								
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'FeatureHasher applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='regression_feature_hasher_reset', use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+			
+			with st.expander( label='Feature Selection', icon='🎚️',
+					key='regression_selectors' ):
+				
+				with st.expander( 'Variance Threshold', expanded=False ):
+					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
+						help=cfg.VARIANCE_THRESHOLD )
+					
+					select_cols = st.multiselect( 'Columns', options=df_working.columns,
+						key='regression_variance_threshold_cols' )
+					
+					threshold = st.number_input( 'Threshold', min_value=0.0, value=0.0, step=0.01,
+						key='regression_variance_threshold_value' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='regression_variance_threshold_apply',
+								use_container_width=True ):
+							if select_cols:
+								df_processed = df_working.copy( )
+								selector = VarianceThreshold( thresh=float( threshold ) )
+								result = selector.fit_transform(
+									df_processed[ select_cols ].to_numpy( ) )
+								
+								df_processed = replace_columns( df_processed, select_cols, result,
+									'variance_threshold' )
+								
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'VarianceThreshold applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='regression_variance_threshold_reset',
+								use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+				
+				with st.expander( 'Canonical Correlation Analysis (CCA)', expanded=False ):
+					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
+						help=cfg.CCA )
+					
+					X_cols = st.multiselect( 'Predictor Columns', options=df_working.columns,
+						key='regression_cca_x_cols' )
+					
+					y_cols = st.multiselect( 'Target Columns', options=df_working.columns,
+						key='regression_cca_y_cols' )
+					
+					n_components = st.number_input( 'Components', min_value=1, value=2, step=1,
+						key='regression_cca_components' )
+					
+					scale = st.checkbox( 'Scale', value=True, key='regression_cca_scale' )
+					
+					max_iter = st.number_input( 'Max Iterations', min_value=1, value=500, step=1,
+						key='regression_cca_max_iter' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='regression_cca_apply',
+								use_container_width=True ):
+							if X_cols and y_cols:
+								df_processed = df_working.copy( )
+								if set( X_cols ).intersection( y_cols ):
+									st.warning( 'CCA predictor and target columns must be disjoint.' )
+									st.stop( )
+								if n_components > min( len( X_cols ), len( y_cols ) ):
+									st.warning( 'CCA components cannot exceed either input column count.' )
+									st.stop( )
+								selector = CCA( num=int( n_components ), scale=bool( scale ),
+									size=int( max_iter ) )
+								
+								result = selector.fit_transform(
+									df_processed[ X_cols ].to_numpy( ),
+									df_processed[ y_cols ].to_numpy( ) )
+								
+								df_processed = commit_cca_columns( df_processed, X_cols, y_cols, result )
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'CCA Applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='regression_cca_reset',
+								use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+				
+				with st.expander( 'Principle Component Analysis (PCA)', expanded=False ):
+					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
+						help=cfg.PCA )
+					
+					select_cols = st.multiselect( 'Columns', options=df_working.columns,
+						key='regression_pca_cols' )
+					
+					n_components = st.number_input( 'Components', min_value=1, value=2, step=1,
+						key='regression_pca_components' )
+					
+					solver = st.selectbox( 'SVD Solver',
+						options=[ 'auto', 'full', 'randomized', 'covariance_eigh', 'arpack' ],
+						key='regression_pca_solver' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='regression_pca_apply',
+								use_container_width=True ):
+							if select_cols:
+								df_processed = df_working.copy( )
+								selector = PCA( num=int( n_components ), solver=solver )
+								
+								result = selector.fit_transform(
+									df_processed[ select_cols ].to_numpy( ) )
+								
+								df_processed = replace_columns( df_processed, select_cols, result,
+									'pca' )
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'PCA applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='regression_pca_reset',
+								use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+				
+				with st.expander( 'Select-Best', expanded=False ):
+					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
+						help=cfg.SELECT_BEST )
+					
+					X_cols = st.multiselect( 'Feature Columns', options=df_working.columns,
+						key='regression_selectbest_x_cols' )
+					
+					target_col = st.selectbox( 'Target Column', options=df_working.columns,
+						key='regression_selectbest_target_col' )
+					
+					score_name = st.selectbox( 'Score Function',
+						options=[ 'chi2', 'f_classif', 'f_regression', 'mutual_info_classif',
+							'mutual_info_regression' ], key='regression_selectbest_score_name' )
+					
+					k_best = st.number_input( 'K', min_value=1, value=5, step=1,
+						key='regression_selectbest_k' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='regression_selectbest_apply',
+								use_container_width=True ):
+							if X_cols and target_col:
+								df_processed = df_working.copy( )
+								selector = SelectBest(
+									score_func=score_function_from_name( score_name ),
+									num=int( k_best ) )
+								
+								X_input = df_processed[ X_cols ].apply( pd.to_numeric,
+									errors='coerce' ).fillna( 0.0 ).to_numpy( )
+								
+								y_input = df_processed[ target_col ].to_numpy( )
+								result = selector.fit_transform( X_input, y_input )
+								df_processed = replace_columns( df_processed, X_cols, result,
+									'select_best' )
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'Select Best Applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='regression_selectbest_reset',
+								use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+				
+				with st.expander( 'Select-Percent', expanded=False ):
+					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
+						help=cfg.SELECT_PERCENT )
+					
+					X_cols = st.multiselect( 'Feature Columns', options=df_working.columns,
+						key='regression_selectpercent_x_cols' )
+					
+					target_col = st.selectbox( 'Target Column', options=df_working.columns,
+						key='regression_selectpercent_target_col' )
+					
+					score_name = st.selectbox( 'Score Function',
+						options=[ 'chi2', 'f_classif', 'f_regression', 'mutual_info_classif',
+							'mutual_info_regression' ], key='regression_selectpercent_score_name' )
+					
+					percentile = st.slider( 'Percentile', min_value=1, max_value=100, value=10,
+						key='regression_selectpercent_percentile' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( 'Apply SelectPercent', key='regression_selectpercent_apply',
+								use_container_width=True ):
+							if X_cols and target_col:
+								df_processed = df_working.copy( )
+								selector = SelectPercent(
+									score_func=score_function_from_name( score_name ),
+									pct=int( percentile ) )
+								
+								X_input = df_processed[ X_cols ].apply( pd.to_numeric,
+									errors='coerce' ).fillna( 0.0 ).to_numpy( )
+								
+								y_input = df_processed[ target_col ].to_numpy( )
+								result = selector.fit_transform( X_input, y_input )
+								df_processed = replace_columns( df_processed, X_cols, result,
+									'select_percent' )
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'SelectPercent applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='regression_selectpercent_reset',
+								use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+				
+				with st.expander( 'Sequential Back Selection (SBS)', expanded=False ):
+					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
+						help=cfg.SBS )
+					
+					X_cols = st.multiselect( 'Feature Columns', options=df_working.columns,
+						key='regression_sbs_x_cols' )
+					
+					target_col = st.selectbox( 'Target Column', options=df_working.columns,
+						key='regression_sbs_target_col' )
+					
+					k_features = st.number_input( 'Features To Retain', min_value=1, value=1,
+						step=1, key='regression_sbs_k_features' )
+					
+					test_size = st.slider( 'Validation Split', min_value=0.10, max_value=0.50,
+						value=0.25, step=0.05, key='regression_sbs_test_size' )
+					
+					random_state = st.number_input( 'Random State', min_value=0, value=1, step=1,
+						key='regression_sbs_random_state' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='regression_sbs_apply',
+								use_container_width=True ):
+							if X_cols and target_col:
+								df_processed = df_working.copy( )
+								selector = SBS( classifier=KNeighborsRegressor( ), scoring=r2_score, k_features=int( k_features ),
+									test_size=float( test_size ), random_state=int( random_state
+									) )
+								
+								X_input = df_processed[ X_cols ].apply( pd.to_numeric,
+									errors='coerce' ).fillna( 0.0 ).to_numpy( )
+								
+								y_input = df_processed[ target_col ].to_numpy( )
+								selector.fit( X_input, y_input )
+								result = selector.transform( X_input )
+								df_processed = replace_columns( df_processed, X_cols, result,
+									'sbs' )
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'SBS applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='regression_sbs_reset',
+								use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+				
+				with st.expander( 'Recursive Feature Elimination (RFA)', expanded=False ):
+					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
+						help=cfg.RFE )
+					
+					X_cols = st.multiselect( 'Feature Columns', options=df_working.columns,
+						key='regression_rfe_x_cols' )
+					
+					target_col = st.selectbox( 'Target Column', options=df_working.columns,
+						key='regression_rfe_target_col' )
+					
+					k_features = st.number_input( 'Features To Retain', min_value=1, value=1,
+						step=1, key='regression_rfe_k_features' )
+					
+					verbose = st.number_input( 'Verbose', min_value=0, value=0, step=1,
+						key='regression_rfe_verbose' )
+					
+					# Apply Button
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='regression_rfe_apply',
+								use_container_width=True ):
+							if X_cols and target_col:
+								df_processed = df_working.copy( )
+								selector = RFE( estimator=DecisionTreeRegressor( random_state=42 ), k_features=int( k_features ),
+									verbose=int( verbose ) )
+								X_input = df_processed[ X_cols ].apply( pd.to_numeric,
+									errors='coerce' ).fillna( 0.0 ).to_numpy( )
+								
+								y_input = df_processed[ target_col ].to_numpy( )
+								selector.fit( X_input, y_input )
+								result = selector.transform( X_input )
+								df_processed = replace_columns( df_processed, X_cols, result,
+									'rfe' )
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'RFE applied.' )
+					
+					# Reset Button
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='regression_rfe_reset',
+								use_container_width=True ):
+							df_processed = None
+							st.session_state[ 'df_processed' ]=None
+							st.success( 'Reset Processed Data.' )
+							st.rerun( )
+		
 		blue_divider( )
 		df_processed = st.session_state.get( 'df_processed', None )
 		if not has_loaded_dataset( df_processed ):
 			df_processed = df_working.copy( )
 			commit_frame( df_processed )
 		
-		if preprocessing_steps:
-			st.markdown( '##### Model Inputs' )
-			df_inputs = df_working[ preprocessing_features + preprocessing_targets ]
-			render_data_editor( df_inputs, key='regression_preprocessing_inputs', disabled=True )
-		else:
-			st.markdown( '##### Processed Data' )
-			st.caption(
-				f'Samples: {len( df_processed ):,} | Features: {len( df_processed.columns ):,}' )
-			render_data_editor( df_processed, key='regression_processed_data' )
-		if feature_engineering:
-			render_preprocessing_settings( mode, df_working )
-			st.button( f'Use Prepared Data in {mode}', icon='➡️',
-				on_click=use_feature_engineering_data, args=(mode,) )
-			st.stop( )
+		st.markdown( '##### Processed Data' )
+		st.caption(
+			f'Samples: {len( df_processed ):,} | Features: {len( df_processed.columns ):,}' )
+		render_data_editor( df_processed, key='regression_processed_data' )
 		
 		# ------------------------------------------------------------------
 		# MODEL TRAINING
 		# ------------------------------------------------------------------
-		if preprocessing_steps:
-			df_processed = df_working
-
 		blue_divider( )
 		st.markdown( '##### Model Training' )
-		active_features = (preprocessing_features.copy( ) if preprocessing_steps else
-			list( st.session_state.get( 'df_features', pd.DataFrame( ) ).columns ))
-		active_targets = (preprocessing_targets.copy( ) if preprocessing_steps else
-			list( st.session_state.get( 'df_targets', pd.DataFrame( ) ).columns ))
+		active_features = list( st.session_state.get( 'df_features', pd.DataFrame( ) ).columns )
+		active_targets = list( st.session_state.get( 'df_targets', pd.DataFrame( ) ).columns )
 		st.session_state[ 'active_features' ] = active_features.copy( )
 		st.session_state[ 'active_targets' ] = active_targets.copy( )
 		
@@ -12550,10 +11960,8 @@ elif mode == 'Regression Models':
 				f'Apply preprocessing again or reset the working dataset.' )
 			st.stop( )
 		
-		active_features = (preprocessing_features.copy( ) if preprocessing_steps else
-			list( st.session_state.get( 'df_features', pd.DataFrame( ) ).columns ))
-		active_targets = (preprocessing_targets.copy( ) if preprocessing_steps else
-			list( st.session_state.get( 'df_targets', pd.DataFrame( ) ).columns ))
+		active_features = list( st.session_state.get( 'df_features', pd.DataFrame( ) ).columns )
+		active_targets = list( st.session_state.get( 'df_targets', pd.DataFrame( ) ).columns )
 		st.session_state[ 'active_features' ] = active_features.copy( )
 		st.session_state[ 'active_targets' ] = active_targets.copy( )
 		if not active_features:
@@ -12568,9 +11976,7 @@ elif mode == 'Regression Models':
 		if target_name in active_features:
 			st.warning( '⚠️ The regression target cannot also be used as a feature.' )
 			st.stop( )
-		if preprocessing_steps:
-			st.caption( 'Fitted preprocessing: ' + ' → '.join( step[ 0 ] for step in preprocessing_steps ) )
-		if not preprocessing_steps and not is_unmodified_model_input( df_working, df_processed, active_features + active_targets ):
+		if not is_unmodified_model_input( df_working, df_processed, active_features + active_targets ):
 			st.warning( 'Feature engineering was applied before the train/test split. '
 				'Performance scores may be optimistic and are not independent validation.' )
 			if not st.checkbox( 'Allow exploratory model evaluation', value=False,
@@ -12591,11 +11997,11 @@ elif mode == 'Regression Models':
 			st.stop( )
 		
 		df_model = df_processed[ required_columns ].copy( )
-		for column in ( [ target_name ] if preprocessing_steps else required_columns ):
+		for column in required_columns:
 			df_model[ column ] = pd.to_numeric( df_model[ column ], errors='coerce' )
 		
 		df_model = df_model.replace( [ np.inf, -np.inf ], np.nan )
-		df_model = df_model.dropna( subset=[ target_name ] if preprocessing_steps else required_columns ).copy( )
+		df_model = df_model.dropna( subset=required_columns ).copy( )
 		
 		if df_model.empty:
 			st.warning( '⚠️ No complete numeric observations remain after model-input '
@@ -12612,7 +12018,7 @@ elif mode == 'Regression Models':
 			st.warning( '⚠️ Regression training requires at least one numeric feature.' )
 			st.stop( )
 		
-		if not preprocessing_steps and X_data.isna( ).any( ).any( ):
+		if X_data.isna( ).any( ).any( ):
 			st.warning( '⚠️ One or more feature columns contain invalid numeric values.' )
 			st.stop( )
 		
@@ -12624,7 +12030,7 @@ elif mode == 'Regression Models':
 			st.warning( '⚠️ The regression target must contain at least two distinct values.' )
 			st.stop( )
 		
-		X = X_data if preprocessing_steps else X_data.to_numpy( dtype=float )
+		X = X_data.to_numpy( dtype=float )
 		y = y_series.to_numpy( dtype=float ).reshape( -1 )
 		if X.ndim != 2 or X.shape[ 1 ] < 1:
 			st.warning( '⚠️ Regression training requires a two-dimensional feature matrix.' )
@@ -12638,7 +12044,7 @@ elif mode == 'Regression Models':
 			st.warning( '⚠️ Feature and target row counts do not match.' )
 			st.stop( )
 		
-		if not preprocessing_steps and not np.isfinite( X ).all( ):
+		if not np.isfinite( X ).all( ):
 			st.warning( '⚠️ The regression feature matrix contains non-finite values.' )
 			st.stop( )
 		
@@ -12743,7 +12149,7 @@ elif mode == 'Regression Models':
 							            'feature and target arrays.' )
 							st.stop( )
 						
-						X_ols = X if preprocessing_steps else np.asarray( X, dtype=float )
+						X_ols = np.asarray( X, dtype=float )
 						y_ols = np.asarray( y, dtype=float ).reshape( -1 )
 						if X_ols.ndim != 2 or X_ols.shape[ 1 ] < 1:
 							st.warning( '⚠️ Ordinary Least Squares requires at least '
@@ -12764,7 +12170,7 @@ elif mode == 'Regression Models':
 							            'two observations.' )
 							st.stop( )
 						
-						if not preprocessing_steps and not np.isfinite( X_ols ).all( ):
+						if not np.isfinite( X_ols ).all( ):
 							st.warning( '⚠️ The Ordinary Least Squares feature matrix '
 							            'contains non-finite values.' )
 							st.stop( )
@@ -12801,10 +12207,6 @@ elif mode == 'Regression Models':
 							            'valid training and testing partitions.' )
 							st.stop( )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, False )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -12950,7 +12352,7 @@ elif mode == 'Regression Models':
 								'⚠️ Ridge Regression requires prepared feature & target arrays.' )
 							st.stop( )
 						
-						X_ridge = X if preprocessing_steps else np.asarray( X, dtype=float )
+						X_ridge = np.asarray( X, dtype=float )
 						y_ridge = np.asarray( y, dtype=float ).reshape( -1 )
 						if X_ridge.ndim != 2 or X_ridge.shape[ 1 ] < 1:
 							st.warning(
@@ -12969,7 +12371,7 @@ elif mode == 'Regression Models':
 							st.warning( '⚠️ Ridge Regression requires at least two observations.' )
 							st.stop( )
 						
-						if not preprocessing_steps and not np.isfinite( X_ridge ).all( ):
+						if not np.isfinite( X_ridge ).all( ):
 							st.warning( '⚠️ The Ridge feature matrix contains non-finite values.' )
 							st.stop( )
 						
@@ -13027,11 +12429,6 @@ elif mode == 'Regression Models':
 							            'valid training and testing partitions.' )
 							st.stop( )
 						
-						fitted_feature_names = active_features
-						if preprocessing_steps:
-							X_train, X_test, fitted_feature_names = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, False )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -13061,11 +12458,11 @@ elif mode == 'Regression Models':
 								'Predicted': y_prediction } )
 						
 						coefficient_values = np.asarray( model.weights, dtype=float ).reshape( -1 )
-						if len( coefficient_values ) != len( fitted_feature_names ):
+						if len( coefficient_values ) != len( active_features ):
 							coefficient_names = [ f'Feature {index + 1}' for index in
 								range( len( coefficient_values ) ) ]
 						else:
-							coefficient_names = fitted_feature_names.copy( )
+							coefficient_names = active_features.copy( )
 						
 						df_coefficients = pd.DataFrame(
 							{ 'Feature': coefficient_names, 'Coefficient': coefficient_values } )
@@ -13196,7 +12593,7 @@ elif mode == 'Regression Models':
 							            'feature and target arrays.' )
 							st.stop( )
 						
-						X_lasso = X if preprocessing_steps else np.asarray( X, dtype=float )
+						X_lasso = np.asarray( X, dtype=float )
 						y_lasso = np.asarray( y, dtype=float ).reshape( -1 )
 						if X_lasso.ndim != 2 or X_lasso.shape[ 1 ] < 1:
 							st.warning( '⚠️ Lasso Regression requires at least one '
@@ -13217,7 +12614,7 @@ elif mode == 'Regression Models':
 							            'observations.' )
 							st.stop( )
 						
-						if not preprocessing_steps and not np.isfinite( X_lasso ).all( ):
+						if not np.isfinite( X_lasso ).all( ):
 							st.warning( '⚠️ The Lasso feature matrix contains '
 							            'non-finite values.' )
 							st.stop( )
@@ -13274,11 +12671,6 @@ elif mode == 'Regression Models':
 							            'valid training and testing partitions.' )
 							st.stop( )
 						
-						fitted_feature_names = active_features
-						if preprocessing_steps:
-							X_train, X_test, fitted_feature_names = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, False )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -13305,8 +12697,8 @@ elif mode == 'Regression Models':
 							{ 'Actual': np.asarray( y_test, dtype=float ).reshape( -1 ),
 								'Predicted': y_prediction } )
 						coefficient_values = np.asarray( model.weights, dtype=float ).reshape( -1 )
-						if len( coefficient_values ) == len( fitted_feature_names ):
-							coefficient_names = fitted_feature_names.copy( )
+						if len( coefficient_values ) == len( active_features ):
+							coefficient_names = active_features.copy( )
 						else:
 							coefficient_names = [ f'Feature {index + 1}' for index in
 								range( len( coefficient_values ) ) ]
@@ -13456,7 +12848,7 @@ elif mode == 'Regression Models':
 								'⚠️ Elastic Net requires prepared feature and target arrays.' )
 							st.stop( )
 						
-						X_elastic = X if preprocessing_steps else np.asarray( X, dtype=float )
+						X_elastic = np.asarray( X, dtype=float )
 						
 						y_elastic = np.asarray( y, dtype=float ).reshape( -1 )
 						
@@ -13476,7 +12868,7 @@ elif mode == 'Regression Models':
 							st.warning( '⚠️ Elastic Net requires at least two observations.' )
 							st.stop( )
 						
-						if not preprocessing_steps and not np.isfinite( X_elastic ).all( ):
+						if not np.isfinite( X_elastic ).all( ):
 							st.warning(
 								'⚠️ The Elastic Net feature matrix contains non-finite values.' )
 							st.stop( )
@@ -13542,11 +12934,6 @@ elif mode == 'Regression Models':
 							            'valid training and testing partitions.' )
 							st.stop( )
 						
-						fitted_feature_names = active_features
-						if preprocessing_steps:
-							X_train, X_test, fitted_feature_names = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, False )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -13576,8 +12963,8 @@ elif mode == 'Regression Models':
 								'Predicted': y_prediction } )
 						
 						coefficient_values = np.asarray( model.weights, dtype=float ).reshape( -1 )
-						if len( coefficient_values ) == len( fitted_feature_names ):
-							coefficient_names = fitted_feature_names.copy( )
+						if len( coefficient_values ) == len( active_features ):
+							coefficient_names = active_features.copy( )
 						else:
 							coefficient_names = [ f'Feature {index + 1}' for index in
 								range( len( coefficient_values ) ) ]
@@ -13738,9 +13125,8 @@ elif mode == 'Regression Models':
 						st.session_state[ 'regression_bayes_random_state' ] = int(
 							bayes_random_state )
 						df_training = df_model.copy( )
-						X = (df_training[ active_features ] if preprocessing_steps else
-							df_training[ active_features ].apply( pd.to_numeric,
-								errors='coerce' ).fillna( 0.0 ).to_numpy( ))
+						X = df_training[ active_features ].apply( pd.to_numeric,
+							errors='coerce' ).fillna( 0.0 ).to_numpy( )
 						
 						y = pd.to_numeric( df_training[ target_name ], errors='coerce' ).fillna(
 							0.0 ).to_numpy( ).reshape( -1 )
@@ -13771,11 +13157,6 @@ elif mode == 'Regression Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( bayes_test_size ), random=int( bayes_random_state ) )
 						
-						fitted_feature_names = active_features
-						if preprocessing_steps:
-							X_train, X_test, fitted_feature_names = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, False )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -13799,7 +13180,7 @@ elif mode == 'Regression Models':
 						df_predictions = pd.DataFrame(
 							{ 'Actual': y_test, 'Predicted': y_prediction } )
 						
-						df_coefficients = pd.DataFrame( { 'Feature': fitted_feature_names,
+						df_coefficients = pd.DataFrame( { 'Feature': active_features,
 							'Coefficient': np.asarray( model.model.coef_ ).reshape( -1 ) } )
 						
 						st.session_state[ 'elapsed_seconds' ] = elapsed_seconds
@@ -13999,7 +13380,7 @@ elif mode == 'Regression Models':
 							            'feature and target arrays.' )
 							st.stop( )
 						
-						X_sgd = X if preprocessing_steps else np.asarray( X, dtype=float )
+						X_sgd = np.asarray( X, dtype=float )
 						y_sgd = np.asarray( y, dtype=float ).reshape( -1 )
 						if X_sgd.ndim != 2 or X_sgd.shape[ 1 ] < 1:
 							st.warning( '⚠️ Stochastic Gradient Descent requires at least '
@@ -14020,7 +13401,7 @@ elif mode == 'Regression Models':
 							            'two observations.' )
 							st.stop( )
 						
-						if not preprocessing_steps and not np.isfinite( X_sgd ).all( ):
+						if not np.isfinite( X_sgd ).all( ):
 							st.warning( '⚠️ The Stochastic Gradient Descent feature matrix '
 							            'contains non-finite values.' )
 							st.stop( )
@@ -14124,11 +13505,6 @@ elif mode == 'Regression Models':
 							            'Disable Early Stopping or use more observations.' )
 							st.stop( )
 						
-						fitted_feature_names = active_features
-						if preprocessing_steps:
-							X_train, X_test, fitted_feature_names = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, False )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
@@ -14159,8 +13535,8 @@ elif mode == 'Regression Models':
 								'Predicted': y_prediction } )
 						
 						coefficient_values = np.asarray( model.weights, dtype=float ).reshape( -1 )
-						if len( coefficient_values ) == len( fitted_feature_names ):
-							coefficient_names = fitted_feature_names.copy( )
+						if len( coefficient_values ) == len( active_features ):
+							coefficient_names = active_features.copy( )
 						else:
 							coefficient_names = [ f'Feature {index + 1}' for index in
 								range( len( coefficient_values ) ) ]
@@ -14316,7 +13692,7 @@ elif mode == 'Regression Models':
 							            'feature and target arrays.' )
 							st.stop( )
 						
-						X_knn = X if preprocessing_steps else np.asarray( X, dtype=float )
+						X_knn = np.asarray( X, dtype=float )
 						
 						y_knn = np.asarray( y, dtype=float ).reshape( -1 )
 						
@@ -14339,7 +13715,7 @@ elif mode == 'Regression Models':
 							            'observations.' )
 							st.stop( )
 						
-						if not preprocessing_steps and not np.isfinite( X_knn ).all( ):
+						if not np.isfinite( X_knn ).all( ):
 							st.warning( '⚠️ The k-Nearest Neighbors feature matrix '
 							            'contains non-finite values.' )
 							st.stop( )
@@ -14401,10 +13777,6 @@ elif mode == 'Regression Models':
 							            'training observations.' )
 							st.stop( )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, False )
-
 						model.fit( X_train, y_train )
 						
 						y_prediction = model.predict( X_test )
@@ -14601,7 +13973,7 @@ elif mode == 'Regression Models':
 							            'feature and target arrays.' )
 							st.stop( )
 						
-						X_svr = X if preprocessing_steps else np.asarray( X, dtype=float )
+						X_svr = np.asarray( X, dtype=float )
 						y_svr = np.asarray( y, dtype=float ).reshape( -1 )
 						
 						if X_svr.ndim != 2 or X_svr.shape[ 1 ] < 1:
@@ -14623,7 +13995,7 @@ elif mode == 'Regression Models':
 							            'two observations.' )
 							st.stop( )
 						
-						if not preprocessing_steps and not np.isfinite( X_svr ).all( ):
+						if not np.isfinite( X_svr ).all( ):
 							st.warning( '⚠️ The Support Vector Regression feature matrix '
 							            'contains non-finite values.' )
 							st.stop( )
@@ -14699,10 +14071,6 @@ elif mode == 'Regression Models':
 							            'valid training and testing partitions.' )
 							st.stop( )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, False )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						
@@ -14911,7 +14279,7 @@ elif mode == 'Regression Models':
 							            'feature and target arrays.' )
 							st.stop( )
 						
-						X_extra = X if preprocessing_steps else np.asarray( X, dtype=float )
+						X_extra = np.asarray( X, dtype=float )
 						
 						y_extra = np.asarray( y, dtype=float ).reshape( -1 )
 						
@@ -14934,7 +14302,7 @@ elif mode == 'Regression Models':
 							            'two observations.' )
 							st.stop( )
 						
-						if not preprocessing_steps and not np.isfinite( X_extra ).all( ):
+						if not np.isfinite( X_extra ).all( ):
 							st.warning( '⚠️ The Extra Trees feature matrix contains '
 							            'non-finite values.' )
 							st.stop( )
@@ -15020,10 +14388,6 @@ elif mode == 'Regression Models':
 							            'valid training and testing partitions.' )
 							st.stop( )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, False )
-
 						model.fit( X_train, y_train )
 						
 						y_prediction = model.predict( X_test )
@@ -15301,7 +14665,7 @@ elif mode == 'Regression Models':
 							            'target arrays.' )
 							st.stop( )
 						
-						X_rf = X if preprocessing_steps else np.asarray( X, dtype=float )
+						X_rf = np.asarray( X, dtype=float )
 						y_rf = np.asarray( y, dtype=float ).reshape( -1 )
 						
 						if X_rf.ndim != 2 or X_rf.shape[ 1 ] < 1:
@@ -15316,7 +14680,7 @@ elif mode == 'Regression Models':
 							st.warning( '⚠️ Random Forest requires at least two observations.' )
 							st.stop( )
 						
-						if not preprocessing_steps and not np.isfinite( X_rf ).all( ):
+						if not np.isfinite( X_rf ).all( ):
 							st.warning( '⚠️ The Random Forest feature matrix contains '
 							            'non-finite values.' )
 							st.stop( )
@@ -15415,10 +14779,6 @@ elif mode == 'Regression Models':
 							            'training and testing partitions.' )
 							st.stop( )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, False )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						
@@ -15567,7 +14927,7 @@ elif mode == 'Regression Models':
 							            'and target arrays.' )
 							st.stop( )
 						
-						X_ada = X if preprocessing_steps else np.asarray( X, dtype=float )
+						X_ada = np.asarray( X, dtype=float )
 						y_ada = np.asarray( y, dtype=float ).reshape( -1 )
 						
 						if X_ada.ndim != 2 or X_ada.shape[ 1 ] < 1:
@@ -15589,7 +14949,7 @@ elif mode == 'Regression Models':
 							            'observations.' )
 							st.stop( )
 						
-						if not preprocessing_steps and not np.isfinite( X_ada ).all( ):
+						if not np.isfinite( X_ada ).all( ):
 							st.warning( '⚠️ The Adaptive Boosting feature matrix contains '
 							            'non-finite values.' )
 							st.stop( )
@@ -15633,10 +14993,6 @@ elif mode == 'Regression Models':
 							            'training and testing partitions.' )
 							st.stop( )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, False )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						
@@ -15923,7 +15279,7 @@ elif mode == 'Regression Models':
 							            'and target arrays.' )
 							st.stop( )
 						
-						X_gb = X if preprocessing_steps else np.asarray( X, dtype=float )
+						X_gb = np.asarray( X, dtype=float )
 						y_gb = np.asarray( y, dtype=float ).reshape( -1 )
 						
 						if X_gb.ndim != 2 or X_gb.shape[ 1 ] < 1:
@@ -15945,7 +15301,7 @@ elif mode == 'Regression Models':
 							            'observations.' )
 							st.stop( )
 						
-						if not preprocessing_steps and not np.isfinite( X_gb ).all( ):
+						if not np.isfinite( X_gb ).all( ):
 							st.warning( '⚠️ The Gradient Boosting feature matrix contains '
 							            'non-finite values.' )
 							st.stop( )
@@ -16063,10 +15419,6 @@ elif mode == 'Regression Models':
 							            'Disable N Iter No Change or use more observations.' )
 							st.stop( )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, False )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						
@@ -16220,9 +15572,8 @@ elif mode == 'Regression Models':
 					try:
 						df_training = df_model.copy( )
 						
-						X = (df_training[ active_features ] if preprocessing_steps else
-							df_training[ active_features ].apply( pd.to_numeric,
-								errors='coerce' ).fillna( 0.0 ).to_numpy( ))
+						X = df_training[ active_features ].apply( pd.to_numeric,
+							errors='coerce' ).fillna( 0.0 ).to_numpy( )
 						
 						y = pd.to_numeric( df_training[ target_name ], errors='coerce' ).fillna(
 							0.0 ).to_numpy( ).reshape( -1 )
@@ -16280,10 +15631,6 @@ elif mode == 'Regression Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( vote_test_size ), random=int( vote_random_state ) )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, False )
-
 						model.fit( X_train, y_train )
 						y_prediction = np.asarray( model.predict( X_test ), dtype=float ).reshape(
 							-1 )
@@ -16439,9 +15786,8 @@ elif mode == 'Regression Models':
 					try:
 						df_training = df_model.copy( )
 						
-						X = (df_training[ active_features ] if preprocessing_steps else
-							df_training[ active_features ].apply( pd.to_numeric,
-								errors='coerce' ).fillna( 0.0 ).to_numpy( ))
+						X = df_training[ active_features ].apply( pd.to_numeric,
+							errors='coerce' ).fillna( 0.0 ).to_numpy( )
 						
 						y = pd.to_numeric( df_training[ target_name ], errors='coerce' ).fillna(
 							0.0 ).to_numpy( ).reshape( -1 )
@@ -16491,10 +15837,6 @@ elif mode == 'Regression Models':
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( stack_test_size ), random=int( stack_random_state ) )
 						
-						if preprocessing_steps:
-							X_train, X_test, _ = preprocess_model_split(
-								model, X_train, X_test, y_train, preprocessing_steps, False )
-
 						model.fit( X_train, y_train )
 						y_prediction = model.predict( X_test )
 						
@@ -16630,8 +15972,7 @@ elif mode == 'Clustering Models':
 	left, center, right = st.columns( [ 0.025, 0.95, 0.025 ] )
 	df_dataset = get_analysis_dataset( )
 	with center:
-		if not feature_engineering:
-			st.subheader( cfg.MODE[ 'Clustering Models' ] )
+		st.subheader( cfg.MODE[ 'Clustering Models' ] )
 		st.divider( )
 		
 		if df_dataset is None or df_dataset.empty:
@@ -16714,13 +16055,8 @@ elif mode == 'Clustering Models':
 					df_working = df_original.copy( )
 				
 				df_processed = df_working.copy( )
-				clear_keys( [ f'preprocessing_{mode}_{name}'
-					for name in ( 'features', 'target', 'columns' ) ] )
-				st.session_state.pop( 'model_preprocessing', None )
-				preprocessing_steps = [ ]
 				st.session_state[ 'features' ] = features.copy( )
 				st.session_state[ 'targets' ] = targets.copy( )
-				st.session_state[ 'feature_engineering_working_targets' ] = st.session_state[ 'targets' ].copy( )
 				st.session_state[ 'df_working' ] = df_working.copy( )
 				st.session_state[ 'df_processed' ] = df_processed.copy( )
 				commit_frame( df_working )
@@ -16729,9 +16065,6 @@ elif mode == 'Clustering Models':
 		with sel_b2:
 			if st.button( 'Reset To Original', icon='🔁', key='cluster_reset_to_original',
 					use_container_width=True ):
-				st.session_state.pop( 'model_preprocessing', None )
-				preprocessing_steps = [ ]
-				st.session_state.pop( 'feature_engineering_working_targets', None )
 				df_original = df_dataset.copy( )
 				df_working = df_original.copy( )
 				df_processed = df_working.copy( )
@@ -16754,1293 +16087,1257 @@ elif mode == 'Clustering Models':
 			st.warning( '⚠️ No complete rows remain after preprocessing and feature selection.' )
 			st.stop( )
 		
-		if feature_engineering:
-			blue_divider( )
-
-			feature_c1, feature_c2 = st.columns( [ 0.50, 0.50 ], border=True )
-			with feature_c1:
-				with st.expander( label='Data Scaling', icon='⚖️', key='cluster_scalers' ):
-
-					with st.expander( 'Standard Scaler', expanded=False ):
-						st.caption( 'Description', width='stretch', text_alignment='left',
-							help=cfg.STANDARD_SCALER )
-						scale_cols = st.multiselect( 'Columns', options=targets,
-							key='cluster_standard_scaler_cols' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='cluster_standard_scaler_apply',
-									use_container_width=True ):
-								if scale_cols:
-									scaler = StandardScaler( )
-									result = scaler.fit_transform(
-										df_processed[ scale_cols ].to_numpy( ) )
-									df_processed[ scale_cols ] = result
-									commit_frame( df_processed )
-									st.success( 'Standard Scaler applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='cluster_standard_scaler_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Min-Max Scaler', expanded=False ):
-						st.caption( 'Description', width='stretch', text_alignment='left',
-							help=cfg.MINMAX_SCALER )
-						scale_cols = st.multiselect( 'Columns', options=numeric_columns,
-							key='cluster_minmax_scaler_cols' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='cluster_minmax_scaler_apply',
-									use_container_width=True ):
-								if scale_cols:
-									scaler = MinMaxScaler( )
-									result = scaler.fit_transform(
-										df_processed[ scale_cols ].to_numpy( ) )
-									df_processed[ scale_cols ] = result
-									commit_frame( df_processed )
-									st.success( 'Min-Max Scaler applied.' )
-
-						with a2:
-							if st.button( 'Reset', key='cluster_minmax_scaler_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Robust Scaler', expanded=False ):
-						st.caption( 'Description', width='stretch', text_alignment='left',
-							help=cfg.ROBUST_SCALER )
-						scale_cols = st.multiselect( 'Columns', options=numeric_columns,
-							key='cluster_robust_scaler_cols' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='cluster_robust_scaler_apply',
-									use_container_width=True ):
-								if scale_cols:
-									scaler = RobustScaler( )
-									result = scaler.fit_transform(
-										df_processed[ scale_cols ].to_numpy( ) )
-									df_processed[ scale_cols ] = result
-									commit_frame( df_processed )
-									st.success( 'RobustScaler applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='cluster_robust_scaler_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Normal Scaler', expanded=False ):
-						st.caption( 'Description', width='stretch', text_alignment='left',
-							help=cfg.NORMAL_SCALER )
-						scale_cols = st.multiselect( 'Columns', options=numeric_columns,
-							key='cluster_normal_scaler_cols' )
-
-						norm = st.selectbox( 'Norm', options=[ 'l1', 'l2', 'max' ], index=1,
-							key='cluster_normal_scaler_norm' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='cluster_normal_scaler_apply',
-									use_container_width=True ):
-								if scale_cols:
-									scaler = NormalScaler( norm=norm )
-									result = scaler.fit_transform(
-										df_processed[ scale_cols ].to_numpy( ) )
-
-									df_processed[ scale_cols ] = result
-									commit_frame( df_processed )
-									st.success( 'NormalScaler applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='cluster_normal_scaler_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Max-Absolute Scaler', expanded=False ):
-						st.caption( 'Description', width='stretch', text_alignment='left',
-							help=cfg.MAXABS_SCALER )
-						scale_cols = st.multiselect( 'Columns', options=numeric_columns,
-							key='cluster_maxabs_scaler_cols' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='cluster_maxabs_scaler_apply',
-									use_container_width=True ):
-								if scale_cols:
-									scaler = MaxAbsScaler( )
-									result = scaler.fit_transform(
-										df_processed[ scale_cols ].to_numpy( ) )
-									df_processed[ scale_cols ] = result
-									commit_frame( df_processed )
-									st.success( 'MaxAbsScaler applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='cluster_maxabs_scaler_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-				with st.expander( label='Data Imputation', icon='🧹', key='cluster_imputers' ):
-
-					with st.expander( 'Mean Imputer', expanded=False ):
-						st.caption( 'Description', width='stretch', text_alignment='left',
-							help=cfg.MEAN_IMPUTER )
-						impute_cols = st.multiselect( 'Columns', options=numeric_columns,
-							key='cluster_mean_imputer_cols' )
-
-						add_indicator = st.checkbox( 'Add Indicator Columns', value=False,
-							key='cluster_mean_imputer_indicator' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='cluster_mean_imputer_apply',
-									use_container_width=True ):
-								if impute_cols:
-									imputer = MeanImputer( strategy='mean',
-										add_indicator=add_indicator )
-									result = imputer.fit_transform(
-										df_processed[ impute_cols ].to_numpy( ) )
-									df_processed = replace_columns( df_processed, impute_cols, result,
-										'mean_imputer' )
-
-									commit_frame( df_processed )
-									st.success( 'MeanImputer applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='cluster_mean_imputer_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Nearest Neighbor Imputer', expanded=False ):
-						st.caption( 'Description', width='stretch', text_alignment='left',
-							help=cfg.NEAREST_NEIGHBOR_IMPUTER )
-						impute_cols = st.multiselect( 'Columns', options=numeric_columns,
-							key='cluster_nearest_imputer_cols' )
-
-						neighbors = st.number_input( 'Neighbors', min_value=1, value=5, step=1,
-							key='cluster_nearest_imputer_neighbors' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='cluster_nearest_imputer_apply',
-									use_container_width=True ):
-								if impute_cols:
-									imputer = NearestImputer( neighbors=int( neighbors ) )
-									result = imputer.fit_transform(
-										df_processed[ impute_cols ].to_numpy( ) )
-									df_processed = replace_columns( df_processed, impute_cols, result,
-										'nearest_imputer' )
-
-									commit_frame( df_processed )
-									st.success( 'Nearest Imputer applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='cluster_nearest_imputer_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Iterative Imputer', expanded=False ):
-						st.caption( 'Description', width='stretch', text_alignment='left',
-							help=cfg.ITERATIVE_IMPUTER )
-						impute_cols = st.multiselect( 'Columns', options=numeric_columns,
-							key='cluster_iterative_imputer_cols' )
-
-						max_iter = st.number_input( 'Max Iterations', min_value=1, value=10, step=1,
-							key='cluster_iterative_imputer_max_iter' )
-
-						random_state = st.number_input( 'Random State', min_value=0, value=0, step=1,
-							key='cluster_iterative_imputer_random_state' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( 'Apply Iterative Imputer',
-									key='cluster_iterative_imputer_apply', use_container_width=True ):
-								if impute_cols:
-									imputer = IterativeImputer( max_iter=int( max_iter ),
-										random_state=int( random_state ) )
-									result = imputer.fit_transform(
-										df_processed[ impute_cols ].to_numpy( ) )
-									df_processed = replace_columns( df_processed, impute_cols, result,
-										'iterative_imputer' )
-									commit_frame( df_processed )
-									st.success( 'Iterative Imputer applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='cluster_iterative_imputer_reset', use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Simple Imputer', expanded=False ):
-						st.caption( 'Description', width='stretch', text_alignment='left',
-							help=cfg.SIMPLE_IMPUTER )
-						impute_cols = st.multiselect( 'Columns', options=numeric_columns,
-							key='cluster_simple_imputer_cols' )
-
-						strategy = st.selectbox( 'Strategy',
-							options=[ 'mean', 'median', 'most_frequent', 'constant' ],
-							key='cluster_simple_imputer_strategy' )
-
-						fill_value = st.text_input( 'Fill Value', value='0.0',
-							key='cluster_simple_imputer_fill_value' )
-
-						add_indicator = st.checkbox( 'Add Indicator Columns', value=False,
-							key='cluster_simple_imputer_indicator' )
-
-						keep_empty_features = st.checkbox( 'Keep Empty Features', value=False,
-							key='cluster_simple_imputer_keep_empty' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( 'Apply SimpleImputer', key='cluster_simpleimputer_apply',
-									use_container_width=True ):
-								if impute_cols:
-									if strategy in [ 'mean', 'median' ]:
-										df_input = df_processed[ impute_cols ].apply( pd.to_numeric,
-											errors='coerce' )
-										fill_object: object = 0.0
-									elif strategy == 'constant':
-										df_input = df_processed[ impute_cols ].copy( )
-										fill_object = fill_value
-									else:
-										df_input = df_processed[ impute_cols ].copy( )
-										fill_object = fill_value
-
-									imputer = SimpleImputer( strategy=strategy, fill_value=fill_object,
-										add_indicator=add_indicator,
-										keep_empty_features=keep_empty_features )
-
-									result = imputer.fit_transform( df_input.to_numpy( ) )
-									df_processed = replace_columns( df_processed, impute_cols, result,
-										'simple_imputer' )
-
-									commit_frame( df_processed )
-									st.success( 'Simple Imputer Applied' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='cluster_simple_imputer_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-				with st.expander( label='Data Encoding', icon='🔣', key='cluster_encoders' ):
-
-					with st.expander( 'One-Hot Encoder', expanded=False ):
-						st.caption( 'Description', width='stretch', text_alignment='left',
-							help=cfg.ONEHOT_ENCODER )
-						encode_cols = st.multiselect( 'Columns', options=features,
-							key='cluster_onehot_cols' )
-
-						sparse = st.checkbox( 'Sparse Output', value=False,
-							key='cluster_onehot_sparse' )
-
-						unknown = st.selectbox( 'Unknown Category Handling',
-							options=[ 'ignore', 'error' ], index=0, key='cluster_onehot_unknown' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='cluster_onehot_apply',
-									use_container_width=True ):
-								if encode_cols:
-									encoder = OneHotEncoder( sparse=bool( sparse ), unknown=unknown )
-									result = encoder.fit_transform(
-										df_processed[ encode_cols ].astype( str ).to_numpy( ) )
-
-									df_processed = replace_columns( df_processed, encode_cols, result,
-										'onehot' )
-									commit_frame( df_processed )
-									st.success( 'OneHotEncoder applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='cluster_onehot_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Ordinal Encoder', expanded=False ):
-						st.caption( 'Description', width='stretch', text_alignment='left',
-							help=cfg.ORDINAL_ENCODER )
-						encode_cols = st.multiselect( 'Columns', options=categorical_columns,
-							key='cluster_ordinal_cols' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='cluster_ordinal_apply',
-									use_container_width=True ):
-								if encode_cols:
-									encoder = OrdinalEncoder( )
-									result = encoder.fit_transform(
-										df_processed[ encode_cols ].astype( str ).to_numpy( ) )
-									df_processed[ encode_cols ] = result
-									commit_frame( df_processed )
-									st.success( 'Ordinal Encoder Applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='cluster_ordinal_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Label Encoder', expanded=False ):
-						st.caption( 'Description', width='stretch', text_alignment='left',
-							help=cfg.LABEL_ENCODER )
-						target_col = st.selectbox( 'Column', options=categorical_columns,
-							key='cluster_label_encoder_col' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='cluster_label_encoder_apply',
-									use_container_width=True ):
-								if target_col:
-									encoder = LabelEncoder( )
-									result = encoder.fit_transform(
-										df_processed[ target_col ].astype( str ).to_numpy( ) )
-
-									df_processed[ target_col ] = result
-									commit_frame( df_processed )
-									st.success( 'Label Encoder Applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='cluster_label_encoder_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Target Encoder', expanded=False ):
-						st.caption( 'Description', width='stretch', text_alignment='left',
-							help=cfg.TARGET_ENCODER )
-						encode_cols = st.multiselect( 'Categorical Feature Columns',
-							options=categorical_columns, key='cluster_target_encoder_cols' )
-
-						target_col = st.selectbox( 'Target Column', options=categorical_columns,
-							key='cluster_target_encoder_target_col' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='cluster_target_encoder_apply',
-									use_container_width=True ):
-								if encode_cols and target_col:
-									df_processed = df_working.copy( )
-									encoder = TargetEncoder( )
-									X_enc = df_processed[ encode_cols ].astype( str ).to_numpy( )
-									y_enc = df_processed[ target_col ].to_numpy( )
-									result = encoder.fit_transform( X_enc, y_enc )
-
-									df_processed = replace_columns( df_processed, encode_cols, result,
-										'target_encoder' )
-
-									commit_frame( df_processed )
-									st.success( 'Target Encoder Applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='cluster_target_encoder_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Polynomial Features', expanded=False ):
-						st.caption( 'Description', width='stretch', text_alignment='left',
-							help=cfg.POLYNOMIAL_FEATURES )
-						poly_cols = st.multiselect( 'Columns', options=numeric_columns,
-							key='cluster_polynomial_cols' )
-
-						degree = st.slider( 'Degree', min_value=2, max_value=4, value=2,
-							key='cluster_polynomial_degree' )
-
-						interaction = st.checkbox( 'Interaction Only', value=True,
-							key='cluster_polynomial_interaction' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='cluster_polynomial_apply',
-									use_container_width=True ):
-								if poly_cols:
-									df_processed = df_working.copy( )
-
-									encoder = PolynomialFeatures( degree=int( degree ),
-										interaction=bool( interaction ) )
-
-									result = encoder.fit_transform(
-										df_processed[ poly_cols ].to_numpy( ) )
-
-									df_processed = replace_columns( df_processed, poly_cols, result,
-										'polynomial' )
-
-									commit_frame( df_processed )
-									st.success( 'PolynomialFeatures applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='cluster_polynomial_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-			with feature_c2:
-				with st.expander( label='Data Transformation', icon='⚡', key='cluster_transformers' ):
-
-					with st.expander( 'Binarizer', expanded=False ):
-						transform_cols = st.multiselect( 'Columns', options=numeric_columns,
-							key='cluster_binarizer_cols' )
-
-						threshold = st.number_input( 'Threshold', value=0.0, step=0.1,
-							key='cluster_binarizer_threshold' )
-
-						copy = st.checkbox( 'Copy', value=True, key='cluster_binarizer_copy' )
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( 'Apply Binarizer', key='cluster_binarizer_apply',
-									use_container_width=True ):
-								if transform_cols:
-									df_processed = df_working.copy( )
-									transformer = Binarizer( threshold=float( threshold ),
-										copy=bool( copy ) )
-									result = transformer.fit_transform(
-										df_processed[ transform_cols ].to_numpy( ) )
-
-									df_processed[ transform_cols ] = result
-									commit_frame( df_processed )
-									st.success( 'Binarizer applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='cluster_binarizer_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Label Binarizer', expanded=False ):
-						target_col = st.selectbox( 'Column', options=categorical_columns,
-							key='cluster_label_binarizer_col' )
-
-						pos_label = st.number_input( 'Positive Label', value=1, step=1,
-							key='cluster_label_binarizer_pos' )
-
-						neg_label = st.number_input( 'Negative Label', value=0, step=1,
-							key='cluster_label_binarizer_neg' )
-
-						sparse_output = st.checkbox( 'Sparse Output', value=False,
-							key='cluster_label_binarizer_sparse' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( 'Apply LabelBinarizer', key='cluster_label_binarizer_apply',
-									use_container_width=True ):
-								if target_col:
-									df_processed = df_working.copy( )
-									transformer = LabelBinarizer( pos_label=int( pos_label ),
-										neg_label=int( neg_label ),
-										sparse_output=bool( sparse_output ) )
-
-									result = transformer.fit_transform(
-										df_processed[ target_col ].astype( str ).to_numpy( ) )
-
-									df_processed = replace_columns( df_processed, [ target_col ],
-										result, 'label_binarizer' )
-									commit_frame( df_processed )
-									st.success( 'Label Binarizer Applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='cluster_label_binarizer_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Multi-Label Binarizer', expanded=False ):
-						target_col = st.selectbox( 'Column', options=categorical_columns,
-							key='cluster_multilabel_binarizer_col' )
-
-						delimiter = st.text_input( 'Delimiter', value=',',
-							key='cluster_multilabel_binarizer_delimiter' )
-
-						sparse_output = st.checkbox( 'Sparse Output', value=False,
-							key='cluster_multilabel_binarizer_sparse' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='cluster_multilabel_binarizer_apply',
-									use_container_width=True ):
-								if target_col:
-									df_processed = df_working.copy( )
-									y_multi = parse_multilabel_series( df_processed[ target_col ],
-										delimiter=delimiter )
-
-									transformer = MultiLabelBinarizer( classes=None,
-										sparse_output=bool( sparse_output ) )
-
-									result = transformer.fit_transform( y_multi )
-									df_processed = replace_columns( df_processed, [ target_col ],
-										result, 'multilabel_binarizer' )
-
-									commit_frame( df_processed )
-									st.success( 'Multi-Label Binarizer Applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='cluster_multilabel_binarizer_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'TF-IDF Transformer', expanded=False ):
-						text_count_cols = st.multiselect( 'Count Matrix Columns',
-							options=numeric_columns, key='cluster_tfidf_transformer_cols' )
-
-						norm = st.selectbox( 'Norm', options=[ 'l1', 'l2', None ], index=1,
-							key='cluster_tfidf_transformer_norm' )
-
-						use_idf = st.checkbox( 'Use IDF', value=True,
-							key='cluster_tfidf_transformer_use_idf' )
-
-						smooth_idf = st.checkbox( 'Smooth IDF', value=True,
-							key='cluster_tfidf_transformer_smooth_idf' )
-
-						sublinear_tf = st.checkbox( 'Sublinear TF', value=False,
-							key='cluster_tfidf_transformer_sublinear' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='cluster_tfidf_transformer_apply', use_container_width=True ):
-								if text_count_cols:
-									df_processed = df_working.copy( )
-									transformer = TfidfTransformer( norm=norm, use_idf=bool( use_idf ),
-										smooth_idf=bool( smooth_idf ),
-										sublinear_tf=bool( sublinear_tf ) )
-
-									result = transformer.fit_transform(
-										df_processed[ text_count_cols ].apply( pd.to_numeric,
-											errors='coerce' ).fillna( 0.0 ).to_numpy( ) )
-
-									df_processed = replace_columns( df_processed, text_count_cols,
-										result, 'tfidf_transformer' )
-
-									commit_frame( df_processed )
-									st.success( 'TFIDF Transformer Applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='cluster_tfidf_transformer_reset', use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Column Transformer', expanded=False ):
-						numeric_columns = st.multiselect( 'Numeric Columns', options=numeric_columns,
-							key='cluster_column_transformer_numeric_columns' )
-
-						categorical_columns = st.multiselect( 'Categorical Columns',
-							options=categorical_columns,
-							key='cluster_column_transformer_categorical_columns' )
-
-						numeric_transform = st.selectbox( 'Numeric Transformer',
-							options=[ 'StandardScaler', 'MinMaxScaler', 'RobustScaler', 'MaxAbsScaler',
-								'Binarizer', 'None' ],
-							key='cluster_column_transformer_numeric_transform' )
-
-						categorical_transform = st.selectbox( 'Categorical Transformer',
-							options=[ 'OneHotEncoder', 'OrdinalEncoder', 'None' ],
-							key='cluster_column_transformer_categorical_transform' )
-
-						remainder = st.selectbox( 'Remainder', options=[ 'drop', 'passthrough' ],
-							key='cluster_column_transformer_remainder' )
-
-						sparse_threshold = st.slider( 'Sparse Threshold', min_value=0.0, max_value=1.0,
-							value=0.3, key='cluster_column_transformer_sparse_threshold' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( 'Apply Column Transformer',
-									key='cluster_column_transformer_apply', use_container_width=True ):
-								df_processed = df_working.copy( )
-								transformers = [ ]
-
-								if numeric_columns and numeric_transform != 'None':
-									if numeric_transform == 'StandardScaler':
-										numeric_model = StandardScaler( ).model
-									elif numeric_transform == 'MinMaxScaler':
-										numeric_model = MinMaxScaler( ).model
-									elif numeric_transform == 'RobustScaler':
-										numeric_model = RobustScaler( ).model
-									elif numeric_transform == 'MaxAbsScaler':
-										numeric_model = MaxAbsScaler( ).model
-									else:
-										numeric_model = Binarizer( ).model
-
-									transformers.append( ('numeric', numeric_model, numeric_columns) )
-
-								if categorical_columns and categorical_transform != 'None':
-									if categorical_transform == 'OneHotEncoder':
-										categorical_model = OneHotEncoder( sparse=False,
-											unknown='ignore' ).model
-									else:
-										categorical_model = OrdinalEncoder( ).model
-
-									transformers.append(
-										('categorical', categorical_model, categorical_columns) )
-
-								if transformers:
-									transformer = ColumnTransformer( transformers=transformers,
-										remainder=remainder, sparse_threshold=float(
-											sparse_threshold ),
-										n_jobs=None, transformer_weights=None, verbose=False )
-
-									result = transformer.fit_transform( df_processed )
-									df_processed = normalize_result_frame( result=result,
-										index=df_processed.index, prefix='column_transformer',
-										columns=None )
-
-									commit_frame( df_processed )
-									st.success( 'ColumnTransformer applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='cluster_column_transformer_reset', use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-				with st.expander( label='Feature Extraction', icon='⛏️', key='cluster_extractors' ):
-
-					with st.expander( 'TF-IDF Vectorizer', expanded=False ):
-						text_cols = st.multiselect( 'Text Columns', options=categorical_columns,
-							key='cluster_tfidf_vectorizer_cols' )
-
-						ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
-							key='cluster_tfidf_vectorizer_ngram_max' )
-
-						max_features = st.number_input( 'Max Features', min_value=0, value=0, step=1,
-							key='cluster_tfidf_vectorizer_max_features' )
-
-						use_idf = st.checkbox( 'Use IDF', value=True,
-							key='cluster_tfidf_vectorizer_use_idf' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='cluster_tfidf_vectorizer_apply', use_container_width=True ):
-								if text_cols:
-									df_processed = df_working.copy( )
-									transformer = TfidfVectorizer( ngram_range=(1, int( ngram_max )),
-										max_features=None if int( max_features ) == 0 else int(
-											max_features ), use_idf=bool( use_idf ) )
-
-									df_processed = apply_text_vectorizer( df_processed, text_cols,
-										transformer, 'tfidf_vectorizer' )
-
-									commit_frame( df_processed )
-									st.success( 'TFIDF Vectorizer Applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='cluster_tfidf_vectorizer_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Count Vectorizer', expanded=False ):
-						text_cols = st.multiselect( 'Text Columns', options=categorical_columns,
-							key='cluster_count_vectorizer_cols' )
-
-						ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
-							key='cluster_count_vectorizer_ngram_max' )
-
-						max_features = st.number_input( 'Max Features', min_value=0, value=0, step=1,
-							key='cluster_count_vectorizer_max_features' )
-
-						binary = st.checkbox( 'Binary Counts', value=False,
-							key='cluster_count_vectorizer_binary' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='cluster_count_vectorizer_apply', use_container_width=True ):
-								if text_cols:
-									df_processed = df_working.copy( )
-									transformer = CountVectorizer( ngram_range=(1, int( ngram_max )),
-										max_features=None if int( max_features ) == 0 else int(
-											max_features ), binary=bool( binary ) )
-
-									df_processed = apply_text_vectorizer( df_processed, text_cols,
-										transformer, 'count_vectorizer' )
-
-									commit_frame( df_processed )
-									st.success( 'Count Vectorizer Applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='cluster_count_vectorizer_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Hash Vectorizer', expanded=False ):
-						text_cols = st.multiselect( 'Text Columns', options=categorical_columns,
-							key='cluster_hash_vectorizer_cols' )
-
-						n_features = st.number_input( 'Number of Features', min_value=8, value=1024,
-							step=8, key='cluster_hash_vectorizer_n_features' )
-
-						ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
-							key='cluster_hash_vectorizer_ngram_max' )
-
-						binary = st.checkbox( 'Binary', value=False,
-							key='cluster_hash_vectorizer_binary' )
-
-						alternate_sign = st.checkbox( 'Alternate Sign', value=True,
-							key='cluster_hash_vectorizer_alternate_sign' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='cluster_hash_vectorizer_apply',
-									use_container_width=True ):
-								if text_cols:
-									df_processed = df_working.copy( )
-									transformer = HashVectorizer( num=int( n_features ),
-										ngram_range=(1, int( ngram_max )), binary=bool( binary ),
-										alternate_sign=bool( alternate_sign ) )
-									df_processed = apply_text_vectorizer( df_processed, text_cols,
-										transformer, 'hash_vectorizer' )
-									commit_frame( df_processed )
-									st.success( 'HashVectorizer Applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='cluster_hash_vectorizer_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Dictionary Vectorizer', expanded=False ):
-						dict_cols = st.multiselect( 'Columns', options=categorical_columns,
-							key='cluster_dict_vectorizer_cols' )
-
-						separator = st.text_input( 'Separator', value='=',
-							key='cluster_dict_vectorizer_separator' )
-
-						sparse = st.checkbox( 'Sparse Output', value=True,
-							key='cluster_dict_vectorizer_sparse' )
-
-						sort = st.checkbox( 'Sort Feature Names', value=True,
-							key='cluster_dict_vectorizer_sort' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='cluster_dict_vectorizer_apply',
-									use_container_width=True ):
-								if dict_cols:
-									df_processed = df_working.copy( )
-									transformer = DictVectorizer( dtype=np.float64,
-										separator=separator,
-										sparse=bool( sparse ), sort=bool( sort ) )
-
-									df_processed = apply_dict_transform( df_processed, dict_cols,
-										transformer, 'dict_vectorizer' )
-
-									commit_frame( df_processed )
-									st.success( 'DictVectorizer applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='cluster_dict_vectorizer_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Feature Hasher', expanded=False ):
-						hash_cols = st.multiselect( 'Columns', options=categorical_columns,
-							key='cluster_feature_hasher_cols' )
-
-						n_features = st.number_input( 'Number of Features', min_value=8, value=1024,
-							step=8, key='cluster_feature_hasher_n_features' )
-
-						alternate_sign = st.checkbox( 'Alternate Sign', value=True,
-							key='cluster_feature_hasher_alternate_sign' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='cluster_feature_hasher_apply',
-									use_container_width=True ):
-								if hash_cols:
-									df_processed = df_working.copy( )
-									transformer = FeatureHasher( n_features=int( n_features ),
-										input_type='dict', dtype=np.float64,
-										alternate_sign=bool( alternate_sign ) )
-
-									df_processed = apply_dict_transform( df_processed, hash_cols,
-										transformer, 'feature_hasher' )
-									commit_frame( df_processed )
-									st.success( 'FeatureHasher applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='cluster_feature_hasher_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-				with st.expander( label='Feature Selection', icon='🎚️',
-						key='cluster_selectors' ):
-
-					with st.expander( 'Variance Threshold', expanded=False ):
-						select_cols = st.multiselect( 'Columns', options=numeric_columns,
-							key='cluster_variance_threshold_cols' )
-
-						threshold = st.number_input( 'Threshold', min_value=0.0, value=0.0, step=0.01,
-							key='cluster_variance_threshold_value' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️',
-									key='cluster_variance_threshold_apply', use_container_width=True ):
-								if select_cols:
-									df_processed = df_working.copy( )
-									selector = VarianceThreshold( thresh=float( threshold ) )
-									result = selector.fit_transform(
-										df_processed[ select_cols ].to_numpy( ) )
-
-									df_processed = replace_columns( df_processed, select_cols, result,
-										'variance_threshold' )
-
-									commit_frame( df_processed )
-									st.success( 'VarianceThreshold applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁',
-									key='cluster_variance_threshold_reset', use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Select-Best', expanded=False ):
-						X_cols = st.multiselect( 'Feature Columns', options=numeric_columns,
-							key='cluster_selectbest_x_cols' )
-
-						target_col = st.selectbox( 'Target Column', options=categorical_columns,
-							key='cluster_selectbest_target_col' )
-
-						score_name = st.selectbox( 'Score Function',
-							options=[ 'chi2', 'f_classif', 'f_regression', 'mutual_info_classif',
-								'mutual_info_regression' ], key='cluster_selectbest_score_name' )
-
-						k_best = st.number_input( 'K', min_value=1, value=5, step=1,
-							key='cluster_selectbest_k' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='cluster_selectbest_apply',
-									use_container_width=True ):
-								if X_cols and target_col:
-									df_processed = df_working.copy( )
-									selector = SelectBest(
-										score_func=score_function_from_name( score_name ),
-										num=int( k_best ) )
-
-									X_input = df_processed[ X_cols ].apply( pd.to_numeric,
-										errors='coerce' ).fillna( 0.0 ).to_numpy( )
-
-									y_input = df_processed[ target_col ].to_numpy( )
-									result = selector.fit_transform( X_input, y_input )
-									df_processed = replace_columns( df_processed, X_cols, result,
-										'select_best' )
-									commit_frame( df_processed )
-									st.success( 'Select Best Applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='cluster_selectbest_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Select-Percent', expanded=False ):
-						X_cols = st.multiselect( 'Feature Columns', options=numeric_columns,
-							key='cluster_selectpercent_x_cols' )
-
-						target_col = st.selectbox( 'Target Column', options=categorical_columns,
-							key='cluster_selectpercent_target_col' )
-
-						score_name = st.selectbox( 'Score Function',
-							options=[ 'chi2', 'f_classif', 'f_regression', 'mutual_info_classif',
-								'mutual_info_regression' ], key='cluster_selectpercent_score_name' )
-
-						percentile = st.slider( 'Percentile', min_value=1, max_value=100, value=10,
-							key='cluster_selectpercent_percentile' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( 'Apply SelectPercent', key='cluster_selectpercent_apply',
-									use_container_width=True ):
-								if X_cols and target_col:
-									df_processed = df_working.copy( )
-									selector = SelectPercent(
-										score_func=score_function_from_name( score_name ),
-										pct=int( percentile ) )
-
-									X_input = df_processed[ X_cols ].apply( pd.to_numeric,
-										errors='coerce' ).fillna( 0.0 ).to_numpy( )
-
-									y_input = df_processed[ target_col ].to_numpy( )
-									result = selector.fit_transform( X_input, y_input )
-									df_processed = replace_columns( df_processed, X_cols, result,
-										'select_percent' )
-									commit_frame( df_processed )
-									st.success( 'SelectPercent applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='cluster_selectpercent_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Sequential Back Selection', expanded=False ):
-						X_cols = st.multiselect( 'Feature Columns', options=numeric_columns,
-							key='cluster_sbs_x_cols' )
-
-						target_col = st.selectbox( 'Target Column', options=categorical_columns,
-							key='cluster_sbs_target_col' )
-
-						k_features = st.number_input( 'Features To Retain', min_value=1, value=1,
-							step=1, key='cluster_sbs_k_features' )
-
-						test_size = st.slider( 'Validation Split', min_value=0.10, max_value=0.50,
-							value=0.25, step=0.05, key='cluster_sbs_test_size' )
-
-						random_state = st.number_input( 'Random State', min_value=0, value=1, step=1,
-							key='cluster_sbs_random_state' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='cluster_sbs_apply',
-									use_container_width=True ):
-								if X_cols and target_col:
-									df_processed = df_working.copy( )
-									target_type = type_of_target( df_processed[ target_col ].to_numpy( ) )
-									if target_type not in { 'binary', 'multiclass', 'continuous' }:
-										st.warning( 'Select a binary, multiclass, or continuous target for SBS.' )
-										st.stop( )
-									classifier = KNeighborsRegressor( ) if target_type == 'continuous' else KNeighborsClassifier( )
-									scoring = r2_score if target_type == 'continuous' else accuracy_score
-									selector = SBS( classifier=classifier, scoring=scoring, k_features=int( k_features ),
-										test_size=float( test_size ), random_state=int( random_state ) )
-
-									X_input = df_processed[ X_cols ].apply( pd.to_numeric,
-										errors='coerce' ).fillna( 0.0 ).to_numpy( )
-
-									y_input = df_processed[ target_col ].to_numpy( )
-									selector.fit( X_input, y_input )
-									result = selector.transform( X_input )
-									df_processed = replace_columns( df_processed, X_cols, result, 'sbs' )
-
-									commit_frame( df_processed )
-									st.success( 'SBS applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='cluster_sbs_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-					with st.expander( 'Recursive Feature Elimination', expanded=False ):
-						X_cols = st.multiselect( 'Feature Columns', options=numeric_columns,
-							key='cluster_rfe_x_cols' )
-
-						target_col = st.selectbox( 'Target Column', options=categorical_columns,
-							key='cluster_rfe_target_col' )
-
-						k_features = st.number_input( 'Features To Retain', min_value=1, value=1,
-							step=1, key='cluster_rfe_k_features' )
-
-						verbose = st.number_input( 'Verbose', min_value=0, value=0, step=1,
-							key='cluster_rfe_verbose' )
-
-						a1, a2 = st.columns( 2 )
-						with a1:
-							if st.button( label='Apply', icon='✔️', key='cluster_rfe_apply',
-									use_container_width=True ):
-								if X_cols and target_col:
-									df_processed = df_working.copy( )
-									target_type = type_of_target( df_processed[ target_col ].to_numpy( ) )
-									if target_type not in { 'binary', 'multiclass', 'continuous' }:
-										st.warning( 'Select a binary, multiclass, or continuous target for RFE.' )
-										st.stop( )
-									estimator = DecisionTreeRegressor( random_state=42 ) if target_type == 'continuous' else DecisionTreeClassifier( random_state=42 )
-									selector = RFE( estimator=estimator, k_features=int( k_features ),
-										verbose=int( verbose ) )
-									X_input = df_processed[ X_cols ].apply( pd.to_numeric,
-										errors='coerce' ).fillna( 0.0 ).to_numpy( )
-
-									y_input = df_processed[ target_col ].to_numpy( )
-									selector.fit( X_input, y_input )
-									result = selector.transform( X_input )
-									df_processed = replace_columns( df_processed, X_cols, result,
-										'rfe' )
-									commit_frame( df_processed )
-									st.success( 'RFE applied.' )
-
-						with a2:
-							if st.button( label='Reset', icon='🔁', key='cluster_rfe_reset',
-									use_container_width=True ):
-								st.session_state[ 'df_processed' ] = df_working.copy( )
-								df_processed = st.session_state.get( 'df_processed',
-									df_working.copy( ) )
-								commit_frame( df_processed )
-								st.success( 'Reset to Working.' )
-
-				with st.expander( 'Dimensionality Reduction', icon='📐' ):
-					linear_tab, nonlinear_tab = st.tabs( [ 'Linear Projection', 'Nonlinear Embedding' ] )
-					with linear_tab:
-						with st.expander( 'Canonical Correlation Analysis', expanded=False ):
-							X_cols = st.multiselect( 'Predictor Columns', options=numeric_columns,
-								key='cluster_cca_x_cols' )
-
-							y_cols = st.multiselect( 'Target Columns', options=numeric_columns,
-								key='cluster_cca_y_cols' )
-
-							n_components = st.number_input( 'Components', min_value=1, value=2, step=1,
-								key='cluster_cca_components' )
-
-							scale = st.checkbox( 'Scale', value=True, key='cluster_cca_scale' )
-
-							max_iter = st.number_input( 'Max Iterations', min_value=1, value=500, step=1,
-								key='cluster_cca_max_iter' )
-
-							a1, a2 = st.columns( 2 )
-							with a1:
-								if st.button( label='Apply', icon='✔️', key='cluster_cca_apply',
-										use_container_width=True ):
-									if X_cols and y_cols:
-										df_processed = df_working.copy( )
-										if set( X_cols ).intersection( y_cols ):
-											st.warning( 'CCA predictor and target columns must be disjoint.' )
-											st.stop( )
-										if n_components > min( len( X_cols ), len( y_cols ) ):
-											st.warning( 'CCA components cannot exceed either input column count.' )
-											st.stop( )
-										selector = CCA( num=int( n_components ), scale=bool( scale ),
-											size=int( max_iter ) )
-
-										result = selector.fit_transform(
-											df_processed[ X_cols ].to_numpy( ),
-											df_processed[ y_cols ].to_numpy( ) )
-
-										df_processed = commit_cca_columns( df_processed, X_cols, y_cols, result )
-										st.session_state[ 'df_processed' ] = df_processed.copy( )
-										commit_frame( df_processed )
-										st.success( 'CCA Applied.' )
-
-							with a2:
-								if st.button( label='Reset', icon='🔁', key='cluster_cca_reset',
-										use_container_width=True ):
-									st.session_state[ 'df_processed' ] = df_working.copy( )
-									df_processed = st.session_state.get( 'df_processed',
-										df_working.copy( ) )
-									commit_frame( df_processed )
-									st.success( 'Reset to Working.' )
-
-						with st.expander( 'Principle Component Analysis', expanded=False ):
-							select_cols = st.multiselect( 'Columns', options=numeric_columns,
-								key='cluster_pca_cols' )
-
-							n_components = st.number_input( 'Components', min_value=1, value=2, step=1,
-								key='cluster_pca_components' )
-
-							solver = st.selectbox( 'SVD Solver',
-								options=[ 'auto', 'full', 'randomized', 'covariance_eigh', 'arpack' ],
-								key='cluster_pca_solver' )
-
-							a1, a2 = st.columns( 2 )
-							with a1:
-								if st.button( label='Apply', icon='✔️', key='cluster_pca_apply',
-										use_container_width=True ):
-									if select_cols:
-										df_processed = df_working.copy( )
-										selector = PCA( num=int( n_components ), solver=solver )
-
-										result = selector.fit_transform(
-											df_processed[ select_cols ].to_numpy( ) )
-
-										df_processed = replace_columns( df_processed, select_cols, result,
-											'pca' )
-										commit_frame( df_processed )
-										st.success( 'PCA applied.' )
-
-							with a2:
-								if st.button( label='Reset', icon='🔁', key='cluster_pca_reset',
-										use_container_width=True ):
-									st.session_state[ 'df_processed' ] = df_working.copy( )
-									df_processed = st.session_state.get( 'df_processed',
-										df_working.copy( ) )
-									commit_frame( df_processed )
-									st.success( 'Reset to Working.' )
-
-					st.session_state[ 'df_processed' ] = df_processed.copy( )
-					with nonlinear_tab:
-						for label in ( 'Locally Linear Embedding', 'Isomap', 'Laplacian Eigenmaps', 't-SNE' ):
-							render_embedding_controls( label, 'cluster', df_working )
-		else:
-			st.button( 'Open Feature Engineering', icon='🛠️',
-				on_click=open_feature_engineering, args=(mode,) )
-
+		# -----------------------------------------------------------------
+		# Data Processing
+		# -----------------------------------------------------------------
 		blue_divider( )
-		if preprocessing_steps:
-			st.markdown( '##### Model Inputs' )
-			df_inputs = df_working[ preprocessing_features + preprocessing_targets ]
-			render_data_editor( df_inputs, key='cluster_preprocessing_inputs', disabled=True )
-		else:
-			st.markdown( '##### Processed Data' )
-			st.caption(
-				f'Samples: {len( df_processed ):,} | Features: {len( df_processed.columns ):,}' )
-			render_data_editor( df_processed, key='cluster_processed_data' )
-		if feature_engineering:
-			render_preprocessing_settings( mode, df_working )
-			st.button( f'Use Prepared Data in {mode}', icon='➡️',
-				on_click=use_feature_engineering_data, args=(mode,) )
-			st.stop( )
+		st.markdown( '##### Feature-Engineering' )
+		
+		feature_c1, feature_c2 = st.columns( [ 0.50, 0.50 ], border=True )
+		with feature_c1:
+			with st.expander( label='Data Scaling', icon='⚖️', key='cluster_scalers' ):
+				
+				with st.expander( 'Standard Scaler', expanded=False ):
+					st.caption( 'Description', width='stretch', text_alignment='left',
+						help=cfg.STANDARD_SCALER )
+					scale_cols = st.multiselect( 'Columns', options=targets,
+						key='cluster_standard_scaler_cols' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='cluster_standard_scaler_apply',
+								use_container_width=True ):
+							if scale_cols:
+								scaler = StandardScaler( )
+								result = scaler.fit_transform(
+									df_processed[ scale_cols ].to_numpy( ) )
+								df_processed[ scale_cols ] = result
+								commit_frame( df_processed )
+								st.success( 'Standard Scaler applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='cluster_standard_scaler_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Min-Max Scaler', expanded=False ):
+					st.caption( 'Description', width='stretch', text_alignment='left',
+						help=cfg.MINMAX_SCALER )
+					scale_cols = st.multiselect( 'Columns', options=numeric_columns,
+						key='cluster_minmax_scaler_cols' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='cluster_minmax_scaler_apply',
+								use_container_width=True ):
+							if scale_cols:
+								scaler = MinMaxScaler( )
+								result = scaler.fit_transform(
+									df_processed[ scale_cols ].to_numpy( ) )
+								df_processed[ scale_cols ] = result
+								commit_frame( df_processed )
+								st.success( 'Min-Max Scaler applied.' )
+					
+					with a2:
+						if st.button( 'Reset', key='cluster_minmax_scaler_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Robust Scaler', expanded=False ):
+					st.caption( 'Description', width='stretch', text_alignment='left',
+						help=cfg.ROBUST_SCALER )
+					scale_cols = st.multiselect( 'Columns', options=numeric_columns,
+						key='cluster_robust_scaler_cols' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='cluster_robust_scaler_apply',
+								use_container_width=True ):
+							if scale_cols:
+								scaler = RobustScaler( )
+								result = scaler.fit_transform(
+									df_processed[ scale_cols ].to_numpy( ) )
+								df_processed[ scale_cols ] = result
+								commit_frame( df_processed )
+								st.success( 'RobustScaler applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='cluster_robust_scaler_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Normal Scaler', expanded=False ):
+					st.caption( 'Description', width='stretch', text_alignment='left',
+						help=cfg.NORMAL_SCALER )
+					scale_cols = st.multiselect( 'Columns', options=numeric_columns,
+						key='cluster_normal_scaler_cols' )
+					
+					norm = st.selectbox( 'Norm', options=[ 'l1', 'l2', 'max' ], index=1,
+						key='cluster_normal_scaler_norm' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='cluster_normal_scaler_apply',
+								use_container_width=True ):
+							if scale_cols:
+								scaler = NormalScaler( norm=norm )
+								result = scaler.fit_transform(
+									df_processed[ scale_cols ].to_numpy( ) )
+								
+								df_processed[ scale_cols ] = result
+								commit_frame( df_processed )
+								st.success( 'NormalScaler applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='cluster_normal_scaler_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Max-Absolute Scaler', expanded=False ):
+					st.caption( 'Description', width='stretch', text_alignment='left',
+						help=cfg.MAXABS_SCALER )
+					scale_cols = st.multiselect( 'Columns', options=numeric_columns,
+						key='cluster_maxabs_scaler_cols' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='cluster_maxabs_scaler_apply',
+								use_container_width=True ):
+							if scale_cols:
+								scaler = MaxAbsScaler( )
+								result = scaler.fit_transform(
+									df_processed[ scale_cols ].to_numpy( ) )
+								df_processed[ scale_cols ] = result
+								commit_frame( df_processed )
+								st.success( 'MaxAbsScaler applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='cluster_maxabs_scaler_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+			
+			with st.expander( label='Data Imputation', icon='🧹', key='cluster_imputers' ):
+				
+				with st.expander( 'Mean Imputer', expanded=False ):
+					st.caption( 'Description', width='stretch', text_alignment='left',
+						help=cfg.MEAN_IMPUTER )
+					impute_cols = st.multiselect( 'Columns', options=numeric_columns,
+						key='cluster_mean_imputer_cols' )
+					
+					add_indicator = st.checkbox( 'Add Indicator Columns', value=False,
+						key='cluster_mean_imputer_indicator' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='cluster_mean_imputer_apply',
+								use_container_width=True ):
+							if impute_cols:
+								imputer = MeanImputer( strategy='mean',
+									add_indicator=add_indicator )
+								result = imputer.fit_transform(
+									df_processed[ impute_cols ].to_numpy( ) )
+								df_processed = replace_columns( df_processed, impute_cols, result,
+									'mean_imputer' )
+								
+								commit_frame( df_processed )
+								st.success( 'MeanImputer applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='cluster_mean_imputer_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Nearest Neighbor Imputer', expanded=False ):
+					st.caption( 'Description', width='stretch', text_alignment='left',
+						help=cfg.NEAREST_NEIGHBOR_IMPUTER )
+					impute_cols = st.multiselect( 'Columns', options=numeric_columns,
+						key='cluster_nearest_imputer_cols' )
+					
+					neighbors = st.number_input( 'Neighbors', min_value=1, value=5, step=1,
+						key='cluster_nearest_imputer_neighbors' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='cluster_nearest_imputer_apply',
+								use_container_width=True ):
+							if impute_cols:
+								imputer = NearestImputer( neighbors=int( neighbors ) )
+								result = imputer.fit_transform(
+									df_processed[ impute_cols ].to_numpy( ) )
+								df_processed = replace_columns( df_processed, impute_cols, result,
+									'nearest_imputer' )
+								
+								commit_frame( df_processed )
+								st.success( 'Nearest Imputer applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='cluster_nearest_imputer_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Iterative Imputer', expanded=False ):
+					st.caption( 'Description', width='stretch', text_alignment='left',
+						help=cfg.ITERATIVE_IMPUTER )
+					impute_cols = st.multiselect( 'Columns', options=numeric_columns,
+						key='cluster_iterative_imputer_cols' )
+					
+					max_iter = st.number_input( 'Max Iterations', min_value=1, value=10, step=1,
+						key='cluster_iterative_imputer_max_iter' )
+					
+					random_state = st.number_input( 'Random State', min_value=0, value=0, step=1,
+						key='cluster_iterative_imputer_random_state' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( 'Apply Iterative Imputer',
+								key='cluster_iterative_imputer_apply', use_container_width=True ):
+							if impute_cols:
+								imputer = IterativeImputer( max_iter=int( max_iter ),
+									random_state=int( random_state ) )
+								result = imputer.fit_transform(
+									df_processed[ impute_cols ].to_numpy( ) )
+								df_processed = replace_columns( df_processed, impute_cols, result,
+									'iterative_imputer' )
+								commit_frame( df_processed )
+								st.success( 'Iterative Imputer applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='cluster_iterative_imputer_reset', use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Simple Imputer', expanded=False ):
+					st.caption( 'Description', width='stretch', text_alignment='left',
+						help=cfg.SIMPLE_IMPUTER )
+					impute_cols = st.multiselect( 'Columns', options=numeric_columns,
+						key='cluster_simple_imputer_cols' )
+					
+					strategy = st.selectbox( 'Strategy',
+						options=[ 'mean', 'median', 'most_frequent', 'constant' ],
+						key='cluster_simple_imputer_strategy' )
+					
+					fill_value = st.text_input( 'Fill Value', value='0.0',
+						key='cluster_simple_imputer_fill_value' )
+					
+					add_indicator = st.checkbox( 'Add Indicator Columns', value=False,
+						key='cluster_simple_imputer_indicator' )
+					
+					keep_empty_features = st.checkbox( 'Keep Empty Features', value=False,
+						key='cluster_simple_imputer_keep_empty' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( 'Apply SimpleImputer', key='cluster_simpleimputer_apply',
+								use_container_width=True ):
+							if impute_cols:
+								if strategy in [ 'mean', 'median' ]:
+									df_input = df_processed[ impute_cols ].apply( pd.to_numeric,
+										errors='coerce' )
+									fill_object: object = 0.0
+								elif strategy == 'constant':
+									df_input = df_processed[ impute_cols ].copy( )
+									fill_object = fill_value
+								else:
+									df_input = df_processed[ impute_cols ].copy( )
+									fill_object = fill_value
+								
+								imputer = SimpleImputer( strategy=strategy, fill_value=fill_object,
+									add_indicator=add_indicator,
+									keep_empty_features=keep_empty_features )
+								
+								result = imputer.fit_transform( df_input.to_numpy( ) )
+								df_processed = replace_columns( df_processed, impute_cols, result,
+									'simple_imputer' )
+								
+								commit_frame( df_processed )
+								st.success( 'Simple Imputer Applied' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='cluster_simple_imputer_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+			
+			with st.expander( label='Data Encoding', icon='🔣', key='cluster_encoders' ):
+				
+				with st.expander( 'One-Hot Encoder', expanded=False ):
+					st.caption( 'Description', width='stretch', text_alignment='left',
+						help=cfg.ONEHOT_ENCODER )
+					encode_cols = st.multiselect( 'Columns', options=features,
+						key='cluster_onehot_cols' )
+					
+					sparse = st.checkbox( 'Sparse Output', value=False,
+						key='cluster_onehot_sparse' )
+					
+					unknown = st.selectbox( 'Unknown Category Handling',
+						options=[ 'ignore', 'error' ], index=0, key='cluster_onehot_unknown' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='cluster_onehot_apply',
+								use_container_width=True ):
+							if encode_cols:
+								encoder = OneHotEncoder( sparse=bool( sparse ), unknown=unknown )
+								result = encoder.fit_transform(
+									df_processed[ encode_cols ].astype( str ).to_numpy( ) )
+								
+								df_processed = replace_columns( df_processed, encode_cols, result,
+									'onehot' )
+								commit_frame( df_processed )
+								st.success( 'OneHotEncoder applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='cluster_onehot_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Ordinal Encoder', expanded=False ):
+					st.caption( 'Description', width='stretch', text_alignment='left',
+						help=cfg.ORDINAL_ENCODER )
+					encode_cols = st.multiselect( 'Columns', options=categorical_columns,
+						key='cluster_ordinal_cols' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='cluster_ordinal_apply',
+								use_container_width=True ):
+							if encode_cols:
+								encoder = OrdinalEncoder( )
+								result = encoder.fit_transform(
+									df_processed[ encode_cols ].astype( str ).to_numpy( ) )
+								df_processed[ encode_cols ] = result
+								commit_frame( df_processed )
+								st.success( 'Ordinal Encoder Applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='cluster_ordinal_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Label Encoder', expanded=False ):
+					st.caption( 'Description', width='stretch', text_alignment='left',
+						help=cfg.LABEL_ENCODER )
+					target_col = st.selectbox( 'Column', options=categorical_columns,
+						key='cluster_label_encoder_col' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='cluster_label_encoder_apply',
+								use_container_width=True ):
+							if target_col:
+								encoder = LabelEncoder( )
+								result = encoder.fit_transform(
+									df_processed[ target_col ].astype( str ).to_numpy( ) )
+								
+								df_processed[ target_col ] = result
+								commit_frame( df_processed )
+								st.success( 'Label Encoder Applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='cluster_label_encoder_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Target Encoder', expanded=False ):
+					st.caption( 'Description', width='stretch', text_alignment='left',
+						help=cfg.TARGET_ENCODER )
+					encode_cols = st.multiselect( 'Categorical Feature Columns',
+						options=categorical_columns, key='cluster_target_encoder_cols' )
+					
+					target_col = st.selectbox( 'Target Column', options=categorical_columns,
+						key='cluster_target_encoder_target_col' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='cluster_target_encoder_apply',
+								use_container_width=True ):
+							if encode_cols and target_col:
+								df_processed = df_working.copy( )
+								encoder = TargetEncoder( )
+								X_enc = df_processed[ encode_cols ].astype( str ).to_numpy( )
+								y_enc = df_processed[ target_col ].to_numpy( )
+								result = encoder.fit_transform( X_enc, y_enc )
+								
+								df_processed = replace_columns( df_processed, encode_cols, result,
+									'target_encoder' )
+								
+								commit_frame( df_processed )
+								st.success( 'Target Encoder Applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='cluster_target_encoder_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Polynomial Features', expanded=False ):
+					st.caption( 'Description', width='stretch', text_alignment='left',
+						help=cfg.POLYNOMIAL_FEATURES )
+					poly_cols = st.multiselect( 'Columns', options=numeric_columns,
+						key='cluster_polynomial_cols' )
+					
+					degree = st.slider( 'Degree', min_value=2, max_value=4, value=2,
+						key='cluster_polynomial_degree' )
+					
+					interaction = st.checkbox( 'Interaction Only', value=True,
+						key='cluster_polynomial_interaction' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='cluster_polynomial_apply',
+								use_container_width=True ):
+							if poly_cols:
+								df_processed = df_working.copy( )
+								
+								encoder = PolynomialFeatures( degree=int( degree ),
+									interaction=bool( interaction ) )
+								
+								result = encoder.fit_transform(
+									df_processed[ poly_cols ].to_numpy( ) )
+								
+								df_processed = replace_columns( df_processed, poly_cols, result,
+									'polynomial' )
+								
+								commit_frame( df_processed )
+								st.success( 'PolynomialFeatures applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='cluster_polynomial_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+		
+		with feature_c2:
+			with st.expander( label='Data Transformation', icon='⚡', key='cluster_transformers' ):
+				
+				with st.expander( 'Binarizer', expanded=False ):
+					transform_cols = st.multiselect( 'Columns', options=numeric_columns,
+						key='cluster_binarizer_cols' )
+					
+					threshold = st.number_input( 'Threshold', value=0.0, step=0.1,
+						key='cluster_binarizer_threshold' )
+					
+					copy = st.checkbox( 'Copy', value=True, key='cluster_binarizer_copy' )
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( 'Apply Binarizer', key='cluster_binarizer_apply',
+								use_container_width=True ):
+							if transform_cols:
+								df_processed = df_working.copy( )
+								transformer = Binarizer( threshold=float( threshold ),
+									copy=bool( copy ) )
+								result = transformer.fit_transform(
+									df_processed[ transform_cols ].to_numpy( ) )
+								
+								df_processed[ transform_cols ] = result
+								commit_frame( df_processed )
+								st.success( 'Binarizer applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='cluster_binarizer_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Label Binarizer', expanded=False ):
+					target_col = st.selectbox( 'Column', options=categorical_columns,
+						key='cluster_label_binarizer_col' )
+					
+					pos_label = st.number_input( 'Positive Label', value=1, step=1,
+						key='cluster_label_binarizer_pos' )
+					
+					neg_label = st.number_input( 'Negative Label', value=0, step=1,
+						key='cluster_label_binarizer_neg' )
+					
+					sparse_output = st.checkbox( 'Sparse Output', value=False,
+						key='cluster_label_binarizer_sparse' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( 'Apply LabelBinarizer', key='cluster_label_binarizer_apply',
+								use_container_width=True ):
+							if target_col:
+								df_processed = df_working.copy( )
+								transformer = LabelBinarizer( pos_label=int( pos_label ),
+									neg_label=int( neg_label ),
+									sparse_output=bool( sparse_output ) )
+								
+								result = transformer.fit_transform(
+									df_processed[ target_col ].astype( str ).to_numpy( ) )
+								
+								df_processed = replace_columns( df_processed, [ target_col ],
+									result, 'label_binarizer' )
+								commit_frame( df_processed )
+								st.success( 'Label Binarizer Applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='cluster_label_binarizer_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Multi-Label Binarizer', expanded=False ):
+					target_col = st.selectbox( 'Column', options=categorical_columns,
+						key='cluster_multilabel_binarizer_col' )
+					
+					delimiter = st.text_input( 'Delimiter', value=',',
+						key='cluster_multilabel_binarizer_delimiter' )
+					
+					sparse_output = st.checkbox( 'Sparse Output', value=False,
+						key='cluster_multilabel_binarizer_sparse' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='cluster_multilabel_binarizer_apply',
+								use_container_width=True ):
+							if target_col:
+								df_processed = df_working.copy( )
+								y_multi = parse_multilabel_series( df_processed[ target_col ],
+									delimiter=delimiter )
+								
+								transformer = MultiLabelBinarizer( classes=None,
+									sparse_output=bool( sparse_output ) )
+								
+								result = transformer.fit_transform( y_multi )
+								df_processed = replace_columns( df_processed, [ target_col ],
+									result, 'multilabel_binarizer' )
+								
+								commit_frame( df_processed )
+								st.success( 'Multi-Label Binarizer Applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='cluster_multilabel_binarizer_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'TF-IDF Transformer', expanded=False ):
+					text_count_cols = st.multiselect( 'Count Matrix Columns',
+						options=numeric_columns, key='cluster_tfidf_transformer_cols' )
+					
+					norm = st.selectbox( 'Norm', options=[ 'l1', 'l2', None ], index=1,
+						key='cluster_tfidf_transformer_norm' )
+					
+					use_idf = st.checkbox( 'Use IDF', value=True,
+						key='cluster_tfidf_transformer_use_idf' )
+					
+					smooth_idf = st.checkbox( 'Smooth IDF', value=True,
+						key='cluster_tfidf_transformer_smooth_idf' )
+					
+					sublinear_tf = st.checkbox( 'Sublinear TF', value=False,
+						key='cluster_tfidf_transformer_sublinear' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='cluster_tfidf_transformer_apply', use_container_width=True ):
+							if text_count_cols:
+								df_processed = df_working.copy( )
+								transformer = TfidfTransformer( norm=norm, use_idf=bool( use_idf ),
+									smooth_idf=bool( smooth_idf ),
+									sublinear_tf=bool( sublinear_tf ) )
+								
+								result = transformer.fit_transform(
+									df_processed[ text_count_cols ].apply( pd.to_numeric,
+										errors='coerce' ).fillna( 0.0 ).to_numpy( ) )
+								
+								df_processed = replace_columns( df_processed, text_count_cols,
+									result, 'tfidf_transformer' )
+								
+								commit_frame( df_processed )
+								st.success( 'TFIDF Transformer Applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='cluster_tfidf_transformer_reset', use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Column Transformer', expanded=False ):
+					numeric_columns = st.multiselect( 'Numeric Columns', options=numeric_columns,
+						key='cluster_column_transformer_numeric_columns' )
+					
+					categorical_columns = st.multiselect( 'Categorical Columns',
+						options=categorical_columns,
+						key='cluster_column_transformer_categorical_columns' )
+					
+					numeric_transform = st.selectbox( 'Numeric Transformer',
+						options=[ 'StandardScaler', 'MinMaxScaler', 'RobustScaler', 'MaxAbsScaler',
+							'Binarizer', 'None' ],
+						key='cluster_column_transformer_numeric_transform' )
+					
+					categorical_transform = st.selectbox( 'Categorical Transformer',
+						options=[ 'OneHotEncoder', 'OrdinalEncoder', 'None' ],
+						key='cluster_column_transformer_categorical_transform' )
+					
+					remainder = st.selectbox( 'Remainder', options=[ 'drop', 'passthrough' ],
+						key='cluster_column_transformer_remainder' )
+					
+					sparse_threshold = st.slider( 'Sparse Threshold', min_value=0.0, max_value=1.0,
+						value=0.3, key='cluster_column_transformer_sparse_threshold' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( 'Apply Column Transformer',
+								key='cluster_column_transformer_apply', use_container_width=True ):
+							df_processed = df_working.copy( )
+							transformers = [ ]
+							
+							if numeric_columns and numeric_transform != 'None':
+								if numeric_transform == 'StandardScaler':
+									numeric_model = StandardScaler( ).model
+								elif numeric_transform == 'MinMaxScaler':
+									numeric_model = MinMaxScaler( ).model
+								elif numeric_transform == 'RobustScaler':
+									numeric_model = RobustScaler( ).model
+								elif numeric_transform == 'MaxAbsScaler':
+									numeric_model = MaxAbsScaler( ).model
+								else:
+									numeric_model = Binarizer( ).model
+								
+								transformers.append( ('numeric', numeric_model, numeric_columns) )
+							
+							if categorical_columns and categorical_transform != 'None':
+								if categorical_transform == 'OneHotEncoder':
+									categorical_model = OneHotEncoder( sparse=False,
+										unknown='ignore' ).model
+								else:
+									categorical_model = OrdinalEncoder( ).model
+								
+								transformers.append(
+									('categorical', categorical_model, categorical_columns) )
+							
+							if transformers:
+								transformer = ColumnTransformer( transformers=transformers,
+									remainder=remainder, sparse_threshold=float(
+										sparse_threshold ),
+									n_jobs=None, transformer_weights=None, verbose=False )
+								
+								result = transformer.fit_transform( df_processed )
+								df_processed = normalize_result_frame( result=result,
+									index=df_processed.index, prefix='column_transformer',
+									columns=None )
+								
+								commit_frame( df_processed )
+								st.success( 'ColumnTransformer applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='cluster_column_transformer_reset', use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+			
+			with st.expander( label='Feature Extration', icon='⛏️', key='cluster_extractors' ):
+				
+				with st.expander( 'TF-IDF Vectorizer', expanded=False ):
+					text_cols = st.multiselect( 'Text Columns', options=categorical_columns,
+						key='cluster_tfidf_vectorizer_cols' )
+					
+					ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
+						key='cluster_tfidf_vectorizer_ngram_max' )
+					
+					max_features = st.number_input( 'Max Features', min_value=0, value=0, step=1,
+						key='cluster_tfidf_vectorizer_max_features' )
+					
+					use_idf = st.checkbox( 'Use IDF', value=True,
+						key='cluster_tfidf_vectorizer_use_idf' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='cluster_tfidf_vectorizer_apply', use_container_width=True ):
+							if text_cols:
+								df_processed = df_working.copy( )
+								transformer = TfidfVectorizer( ngram_range=(1, int( ngram_max )),
+									max_features=None if int( max_features ) == 0 else int(
+										max_features ), use_idf=bool( use_idf ) )
+								
+								df_processed = apply_text_vectorizer( df_processed, text_cols,
+									transformer, 'tfidf_vectorizer' )
+								
+								commit_frame( df_processed )
+								st.success( 'TFIDF Vectorizer Applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='cluster_tfidf_vectorizer_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Count Vectorizer', expanded=False ):
+					text_cols = st.multiselect( 'Text Columns', options=categorical_columns,
+						key='cluster_count_vectorizer_cols' )
+					
+					ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
+						key='cluster_count_vectorizer_ngram_max' )
+					
+					max_features = st.number_input( 'Max Features', min_value=0, value=0, step=1,
+						key='cluster_count_vectorizer_max_features' )
+					
+					binary = st.checkbox( 'Binary Counts', value=False,
+						key='cluster_count_vectorizer_binary' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='cluster_count_vectorizer_apply', use_container_width=True ):
+							if text_cols:
+								df_processed = df_working.copy( )
+								transformer = CountVectorizer( ngram_range=(1, int( ngram_max )),
+									max_features=None if int( max_features ) == 0 else int(
+										max_features ), binary=bool( binary ) )
+								
+								df_processed = apply_text_vectorizer( df_processed, text_cols,
+									transformer, 'count_vectorizer' )
+								
+								commit_frame( df_processed )
+								st.success( 'Count Vectorizer Applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='cluster_count_vectorizer_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Hash Vectorizer', expanded=False ):
+					text_cols = st.multiselect( 'Text Columns', options=categorical_columns,
+						key='cluster_hash_vectorizer_cols' )
+					
+					n_features = st.number_input( 'Number of Features', min_value=8, value=1024,
+						step=8, key='cluster_hash_vectorizer_n_features' )
+					
+					ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
+						key='cluster_hash_vectorizer_ngram_max' )
+					
+					binary = st.checkbox( 'Binary', value=False,
+						key='cluster_hash_vectorizer_binary' )
+					
+					alternate_sign = st.checkbox( 'Alternate Sign', value=True,
+						key='cluster_hash_vectorizer_alternate_sign' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='cluster_hash_vectorizer_apply',
+								use_container_width=True ):
+							if text_cols:
+								df_processed = df_working.copy( )
+								transformer = HashVectorizer( num=int( n_features ),
+									ngram_range=(1, int( ngram_max )), binary=bool( binary ),
+									alternate_sign=bool( alternate_sign ) )
+								df_processed = apply_text_vectorizer( df_processed, text_cols,
+									transformer, 'hash_vectorizer' )
+								commit_frame( df_processed )
+								st.success( 'HashVectorizer Applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='cluster_hash_vectorizer_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Dictionary Vectorizer', expanded=False ):
+					dict_cols = st.multiselect( 'Columns', options=categorical_columns,
+						key='cluster_dict_vectorizer_cols' )
+					
+					separator = st.text_input( 'Separator', value='=',
+						key='cluster_dict_vectorizer_separator' )
+					
+					sparse = st.checkbox( 'Sparse Output', value=True,
+						key='cluster_dict_vectorizer_sparse' )
+					
+					sort = st.checkbox( 'Sort Feature Names', value=True,
+						key='cluster_dict_vectorizer_sort' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='cluster_dict_vectorizer_apply',
+								use_container_width=True ):
+							if dict_cols:
+								df_processed = df_working.copy( )
+								transformer = DictVectorizer( dtype=np.float64,
+									separator=separator,
+									sparse=bool( sparse ), sort=bool( sort ) )
+								
+								df_processed = apply_dict_transform( df_processed, dict_cols,
+									transformer, 'dict_vectorizer' )
+								
+								commit_frame( df_processed )
+								st.success( 'DictVectorizer applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='cluster_dict_vectorizer_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Feature Hasher', expanded=False ):
+					hash_cols = st.multiselect( 'Columns', options=categorical_columns,
+						key='cluster_feature_hasher_cols' )
+					
+					n_features = st.number_input( 'Number of Features', min_value=8, value=1024,
+						step=8, key='cluster_feature_hasher_n_features' )
+					
+					alternate_sign = st.checkbox( 'Alternate Sign', value=True,
+						key='cluster_feature_hasher_alternate_sign' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='cluster_feature_hasher_apply',
+								use_container_width=True ):
+							if hash_cols:
+								df_processed = df_working.copy( )
+								transformer = FeatureHasher( n_features=int( n_features ),
+									input_type='dict', dtype=np.float64,
+									alternate_sign=bool( alternate_sign ) )
+								
+								df_processed = apply_dict_transform( df_processed, hash_cols,
+									transformer, 'feature_hasher' )
+								commit_frame( df_processed )
+								st.success( 'FeatureHasher applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='cluster_feature_hasher_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+			
+			with st.expander( label='Feature Selection', icon='🎚️',
+					key='cluster_selectors' ):
+				
+				with st.expander( 'Variance Threshold', expanded=False ):
+					select_cols = st.multiselect( 'Columns', options=numeric_columns,
+						key='cluster_variance_threshold_cols' )
+					
+					threshold = st.number_input( 'Threshold', min_value=0.0, value=0.0, step=0.01,
+						key='cluster_variance_threshold_value' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️',
+								key='cluster_variance_threshold_apply', use_container_width=True ):
+							if select_cols:
+								df_processed = df_working.copy( )
+								selector = VarianceThreshold( thresh=float( threshold ) )
+								result = selector.fit_transform(
+									df_processed[ select_cols ].to_numpy( ) )
+								
+								df_processed = replace_columns( df_processed, select_cols, result,
+									'variance_threshold' )
+								
+								commit_frame( df_processed )
+								st.success( 'VarianceThreshold applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁',
+								key='cluster_variance_threshold_reset', use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Canonical Correlation Analysis', expanded=False ):
+					X_cols = st.multiselect( 'Predictor Columns', options=numeric_columns,
+						key='cluster_cca_x_cols' )
+					
+					y_cols = st.multiselect( 'Target Columns', options=numeric_columns,
+						key='cluster_cca_y_cols' )
+					
+					n_components = st.number_input( 'Components', min_value=1, value=2, step=1,
+						key='cluster_cca_components' )
+					
+					scale = st.checkbox( 'Scale', value=True, key='cluster_cca_scale' )
+					
+					max_iter = st.number_input( 'Max Iterations', min_value=1, value=500, step=1,
+						key='cluster_cca_max_iter' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='cluster_cca_apply',
+								use_container_width=True ):
+							if X_cols and y_cols:
+								df_processed = df_working.copy( )
+								if set( X_cols ).intersection( y_cols ):
+									st.warning( 'CCA predictor and target columns must be disjoint.' )
+									st.stop( )
+								if n_components > min( len( X_cols ), len( y_cols ) ):
+									st.warning( 'CCA components cannot exceed either input column count.' )
+									st.stop( )
+								selector = CCA( num=int( n_components ), scale=bool( scale ),
+									size=int( max_iter ) )
+								
+								result = selector.fit_transform(
+									df_processed[ X_cols ].to_numpy( ),
+									df_processed[ y_cols ].to_numpy( ) )
+								
+								df_processed = commit_cca_columns( df_processed, X_cols, y_cols, result )
+								st.session_state[ 'df_processed' ] = df_processed.copy( )
+								commit_frame( df_processed )
+								st.success( 'CCA Applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='cluster_cca_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Principle Component Analysis', expanded=False ):
+					select_cols = st.multiselect( 'Columns', options=numeric_columns,
+						key='cluster_pca_cols' )
+					
+					n_components = st.number_input( 'Components', min_value=1, value=2, step=1,
+						key='cluster_pca_components' )
+					
+					solver = st.selectbox( 'SVD Solver',
+						options=[ 'auto', 'full', 'randomized', 'covariance_eigh', 'arpack' ],
+						key='cluster_pca_solver' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='cluster_pca_apply',
+								use_container_width=True ):
+							if select_cols:
+								df_processed = df_working.copy( )
+								selector = PCA( num=int( n_components ), solver=solver )
+								
+								result = selector.fit_transform(
+									df_processed[ select_cols ].to_numpy( ) )
+								
+								df_processed = replace_columns( df_processed, select_cols, result,
+									'pca' )
+								commit_frame( df_processed )
+								st.success( 'PCA applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='cluster_pca_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Select-Best', expanded=False ):
+					X_cols = st.multiselect( 'Feature Columns', options=numeric_columns,
+						key='cluster_selectbest_x_cols' )
+					
+					target_col = st.selectbox( 'Target Column', options=categorical_columns,
+						key='cluster_selectbest_target_col' )
+					
+					score_name = st.selectbox( 'Score Function',
+						options=[ 'chi2', 'f_classif', 'f_regression', 'mutual_info_classif',
+							'mutual_info_regression' ], key='cluster_selectbest_score_name' )
+					
+					k_best = st.number_input( 'K', min_value=1, value=5, step=1,
+						key='cluster_selectbest_k' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='cluster_selectbest_apply',
+								use_container_width=True ):
+							if X_cols and target_col:
+								df_processed = df_working.copy( )
+								selector = SelectBest(
+									score_func=score_function_from_name( score_name ),
+									num=int( k_best ) )
+								
+								X_input = df_processed[ X_cols ].apply( pd.to_numeric,
+									errors='coerce' ).fillna( 0.0 ).to_numpy( )
+								
+								y_input = df_processed[ target_col ].to_numpy( )
+								result = selector.fit_transform( X_input, y_input )
+								df_processed = replace_columns( df_processed, X_cols, result,
+									'select_best' )
+								commit_frame( df_processed )
+								st.success( 'Select Best Applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='cluster_selectbest_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Select-Percent', expanded=False ):
+					X_cols = st.multiselect( 'Feature Columns', options=numeric_columns,
+						key='cluster_selectpercent_x_cols' )
+					
+					target_col = st.selectbox( 'Target Column', options=categorical_columns,
+						key='cluster_selectpercent_target_col' )
+					
+					score_name = st.selectbox( 'Score Function',
+						options=[ 'chi2', 'f_classif', 'f_regression', 'mutual_info_classif',
+							'mutual_info_regression' ], key='cluster_selectpercent_score_name' )
+					
+					percentile = st.slider( 'Percentile', min_value=1, max_value=100, value=10,
+						key='cluster_selectpercent_percentile' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( 'Apply SelectPercent', key='cluster_selectpercent_apply',
+								use_container_width=True ):
+							if X_cols and target_col:
+								df_processed = df_working.copy( )
+								selector = SelectPercent(
+									score_func=score_function_from_name( score_name ),
+									pct=int( percentile ) )
+								
+								X_input = df_processed[ X_cols ].apply( pd.to_numeric,
+									errors='coerce' ).fillna( 0.0 ).to_numpy( )
+								
+								y_input = df_processed[ target_col ].to_numpy( )
+								result = selector.fit_transform( X_input, y_input )
+								df_processed = replace_columns( df_processed, X_cols, result,
+									'select_percent' )
+								commit_frame( df_processed )
+								st.success( 'SelectPercent applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='cluster_selectpercent_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Sequential Back Selection', expanded=False ):
+					X_cols = st.multiselect( 'Feature Columns', options=numeric_columns,
+						key='cluster_sbs_x_cols' )
+					
+					target_col = st.selectbox( 'Target Column', options=categorical_columns,
+						key='cluster_sbs_target_col' )
+					
+					k_features = st.number_input( 'Features To Retain', min_value=1, value=1,
+						step=1, key='cluster_sbs_k_features' )
+					
+					test_size = st.slider( 'Validation Split', min_value=0.10, max_value=0.50,
+						value=0.25, step=0.05, key='cluster_sbs_test_size' )
+					
+					random_state = st.number_input( 'Random State', min_value=0, value=1, step=1,
+						key='cluster_sbs_random_state' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='cluster_sbs_apply',
+								use_container_width=True ):
+							if X_cols and target_col:
+								df_processed = df_working.copy( )
+								target_type = type_of_target( df_processed[ target_col ].to_numpy( ) )
+								if target_type not in { 'binary', 'multiclass', 'continuous' }:
+									st.warning( 'Select a binary, multiclass, or continuous target for SBS.' )
+									st.stop( )
+								classifier = KNeighborsRegressor( ) if target_type == 'continuous' else KNeighborsClassifier( )
+								scoring = r2_score if target_type == 'continuous' else accuracy_score
+								selector = SBS( classifier=classifier, scoring=scoring, k_features=int( k_features ),
+									test_size=float( test_size ), random_state=int( random_state ) )
+								
+								X_input = df_processed[ X_cols ].apply( pd.to_numeric,
+									errors='coerce' ).fillna( 0.0 ).to_numpy( )
+								
+								y_input = df_processed[ target_col ].to_numpy( )
+								selector.fit( X_input, y_input )
+								result = selector.transform( X_input )
+								df_processed = replace_columns( df_processed, X_cols, result, 'sbs' )
+								
+								commit_frame( df_processed )
+								st.success( 'SBS applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='cluster_sbs_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+				
+				with st.expander( 'Recursive Feature Elimination', expanded=False ):
+					X_cols = st.multiselect( 'Feature Columns', options=numeric_columns,
+						key='cluster_rfe_x_cols' )
+					
+					target_col = st.selectbox( 'Target Column', options=categorical_columns,
+						key='cluster_rfe_target_col' )
+					
+					k_features = st.number_input( 'Features To Retain', min_value=1, value=1,
+						step=1, key='cluster_rfe_k_features' )
+					
+					verbose = st.number_input( 'Verbose', min_value=0, value=0, step=1,
+						key='cluster_rfe_verbose' )
+					
+					a1, a2 = st.columns( 2 )
+					with a1:
+						if st.button( label='Apply', icon='✔️', key='cluster_rfe_apply',
+								use_container_width=True ):
+							if X_cols and target_col:
+								df_processed = df_working.copy( )
+								target_type = type_of_target( df_processed[ target_col ].to_numpy( ) )
+								if target_type not in { 'binary', 'multiclass', 'continuous' }:
+									st.warning( 'Select a binary, multiclass, or continuous target for RFE.' )
+									st.stop( )
+								estimator = DecisionTreeRegressor( random_state=42 ) if target_type == 'continuous' else DecisionTreeClassifier( random_state=42 )
+								selector = RFE( estimator=estimator, k_features=int( k_features ),
+									verbose=int( verbose ) )
+								X_input = df_processed[ X_cols ].apply( pd.to_numeric,
+									errors='coerce' ).fillna( 0.0 ).to_numpy( )
+								
+								y_input = df_processed[ target_col ].to_numpy( )
+								selector.fit( X_input, y_input )
+								result = selector.transform( X_input )
+								df_processed = replace_columns( df_processed, X_cols, result,
+									'rfe' )
+								commit_frame( df_processed )
+								st.success( 'RFE applied.' )
+					
+					with a2:
+						if st.button( label='Reset', icon='🔁', key='cluster_rfe_reset',
+								use_container_width=True ):
+							st.session_state[ 'df_processed' ] = df_working.copy( )
+							df_processed = st.session_state.get( 'df_processed',
+								df_working.copy( ) )
+							commit_frame( df_processed )
+							st.success( 'Reset to Working.' )
+		
+		blue_divider( )
+		st.markdown( '##### Processed Data' )
+		st.caption(
+			f'Samples: {len( df_processed ):,} | Features: {len( df_processed.columns ):,}' )
+		render_data_editor( df_processed, key='cluster_processed_data' )
 		
 		# ------------------------------------------------------------------
 		# MODEL INPUT
 		# ------------------------------------------------------------------
-		if preprocessing_steps:
-			st.caption( 'Fitted preprocessing: ' + ' → '.join( step[ 0 ] for step in preprocessing_steps ) )
-			df_input = df_working[ preprocessing_features ].copy( )
-			cached = st.session_state.get( 'cluster_preprocessing_result' )
-			if cached is not None and cached[ 0 ] == preprocessing_steps and cached[ 1 ].equals( df_input ):
-				df_cluster_input = cached[ 2 ].copy( )
-			else:
-				try:
-					df_cluster_input, _ = fit_preprocessing( df_input, None, None, preprocessing_steps, False )
-				except ( Error, ValueError, TypeError ) as ex:
-					st.error( f'Clustering preprocessing failed: {ex}' )
-					st.stop( )
-				st.session_state[ 'cluster_preprocessing_result' ] = (
-					preprocessing_steps, df_input, df_cluster_input.copy( ) )
-
-			active_features = df_cluster_input.columns.tolist( )
-		else:
-			active_features = [ feature for feature in st.session_state.get( 'features', [ ] ) if
-				feature in df_processed.columns and pd.api.types.is_numeric_dtype(
-					df_processed[ feature ] ) ]
-
-			if not active_features:
-				active_features = [ column for column in df_processed.columns if
-					pd.api.types.is_numeric_dtype(
-						df_processed[ column ] ) and column not in st.session_state.get( 'targets',
-						[ ] ) ]
-
-			if not active_features:
-				st.warning( '⚠️ Clustering requires at least one processed numeric feature column.' )
-				st.stop( )
-
-			feature_columns = active_features.copy( )
-			df_cluster_input = df_processed[ feature_columns ].copy( )
-			for column in feature_columns:
-				df_cluster_input[ column ] = pd.to_numeric( df_cluster_input[ column ],
-					errors='coerce' )
-
-			df_cluster_input = df_cluster_input.replace( [ np.inf, -np.inf ], np.nan )
-			if df_cluster_input.isna( ).any( ).any( ):
-				st.warning(
-					'⚠️ One or more clustering feature columns contain invalid numeric values.' )
-				st.stop( )
-
+		active_features = [ feature for feature in st.session_state.get( 'features', [ ] ) if
+			feature in df_processed.columns and pd.api.types.is_numeric_dtype(
+				df_processed[ feature ] ) ]
+		
+		if not active_features:
+			active_features = [ column for column in df_processed.columns if
+				pd.api.types.is_numeric_dtype(
+					df_processed[ column ] ) and column not in st.session_state.get( 'targets',
+					[ ] ) ]
+		
+		if not active_features:
+			st.warning( '⚠️ Clustering requires at least one processed numeric feature column.' )
+			st.stop( )
+		
+		feature_columns = active_features.copy( )
+		df_cluster_input = df_processed[ feature_columns ].copy( )
+		for column in feature_columns:
+			df_cluster_input[ column ] = pd.to_numeric( df_cluster_input[ column ],
+				errors='coerce' )
+		
+		df_cluster_input = df_cluster_input.replace( [ np.inf, -np.inf ], np.nan )
+		if df_cluster_input.isna( ).any( ).any( ):
+			st.warning(
+				'⚠️ One or more clustering feature columns contain invalid numeric values.' )
+			st.stop( )
+		
 		if len( df_cluster_input ) < 2:
 			st.warning( '⚠️ Clustering requires at least two complete rows.' )
 			st.stop( )
 		
-		feature_columns = active_features.copy( )
 		X = df_cluster_input.to_numpy( dtype=float )
 		cluster_data_signature = int( pd.util.hash_pandas_object( df_cluster_input, index=True ).sum( ) )
 		st.session_state[ 'active_features' ] = active_features.copy( )
