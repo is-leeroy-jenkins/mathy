@@ -17650,7 +17650,7 @@ elif mode == 'Clustering Models':
 						p=float( p_value ), n_jobs=int( n_jobs ) )
 					
 					start_time = time.time( )
-					labels = model.predict( X )
+					labels = model.fit_predict( X )
 					elapsed_seconds = time.time( ) - start_time
 					df_results = df_cluster_input.copy( )
 					df_results[ 'Cluster' ] = labels
@@ -17877,7 +17877,7 @@ elif mode == 'Clustering Models':
 								agglomerative_clusters )) )
 					
 					start_time = time.time( )
-					labels = model.predict( X )
+					labels = model.fit_predict( X )
 					elapsed_seconds = time.time( ) - start_time
 					df_results = df_cluster_input.copy( )
 					df_results[ 'Cluster' ] = labels
@@ -18164,7 +18164,7 @@ elif mode == 'Clustering Models':
 						verbose=spectral_verbose )
 					
 					start_time = time.time( )
-					labels = model.predict( X )
+					labels = model.fit_predict( X )
 					elapsed_seconds = time.time( ) - start_time
 					df_results = df_cluster_input.copy( )
 					df_results[ 'Cluster' ] = labels
@@ -18424,7 +18424,7 @@ elif mode == 'Clustering Models':
 						n_jobs=optics_n_jobs )
 					
 					start_time = time.time( )
-					labels = model.predict( X )
+					labels = model.fit_predict( X )
 					elapsed_seconds = time.time( ) - start_time
 					df_results = df_cluster_input.copy( )
 					df_results[ 'Cluster' ] = labels
@@ -18634,7 +18634,7 @@ elif mode == 'Clustering Models':
 						cluster_all=mean_shift_cluster_all )
 					
 					start_time = time.time( )
-					labels = model.predict( X )
+					labels = model.fit_predict( X )
 					elapsed_seconds = time.time( ) - start_time
 					df_results = df_cluster_input.copy( )
 					df_results[ 'Cluster' ] = labels
@@ -18821,7 +18821,7 @@ elif mode == 'Clustering Models':
 						verbose=affinity_verbose, random_state=affinity_random_state )
 					
 					start_time = time.time( )
-					labels = model.predict( X )
+					labels = model.fit_predict( X )
 					elapsed_seconds = time.time( ) - start_time
 					df_results = df_cluster_input.copy( )
 					df_results[ 'Cluster' ] = labels
@@ -19013,7 +19013,7 @@ elif mode == 'Clustering Models':
 					
 					start_time = time.time( )
 					if birch_compute_labels:
-						labels = model.predict( X )
+						labels = model.fit_predict( X )
 					else:
 						model.fit( X )
 						labels = model.predict( X )
