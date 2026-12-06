@@ -7933,7 +7933,7 @@ elif mode == 'Classification Models':
 						df_predictions = pd.DataFrame(
 							{ 'Actual': y_test, 'Predicted': y_prediction } )
 						st.session_state[ 'elapsed_seconds' ] = elapsed_seconds
-						st.session_state[ 'model' ] = model.copy( )
+						st.session_state[ 'model' ] = model
 						st.session_state[ 'y_prediction' ] = y_prediction.copy( )
 						st.session_state[ 'X_train' ] = X_train.copy( )
 						st.session_state[ 'X_test' ] = X_test.copy( )
@@ -7941,6 +7941,10 @@ elif mode == 'Classification Models':
 						st.session_state[ 'y_test' ] = y_test.copy( )
 						st.session_state[ 'df_model' ] = df_model.copy( )
 						st.session_state[ 'df_scores' ] = df_scores.copy( )
+
+						st.session_state[ 'df_predictions' ] = df_predictions.copy( )
+
+						st.success( 'Logistic Regression training completed.' )
 					except Exception as ex:
 						st.error( f'Logistic Regression training failed: {ex}' )
 			
