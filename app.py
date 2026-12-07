@@ -6928,9 +6928,8 @@ elif mode == 'Classification Models':
 		# -----------------------------------------------------------------
 		blue_divider( )
 		st.markdown( '##### Feature Engineering' )
-		reduciton_c1, reduciton_c2 = st.columns( [ 0.50, 0.50 ], border=True )
-		
-		with reduciton_c1:
+		feature_c1, feature_c2 = st.columns( [ 0.50, 0.50 ], border=True )
+		with feature_c1:
 			with st.expander( label='Feature Extration', icon='⛏️',
 					key='classification_extractors' ):
 				
@@ -7428,7 +7427,7 @@ elif mode == 'Classification Models':
 							st.success( 'Processed data cleared.' )
 							st.rerun( )
 		
-		with reduciton_c2:
+		with feature_c2:
 			with st.expander( label='Linear Projection', icon='⛏️',
 					key='classification_projectors' ):
 				
@@ -7536,8 +7535,14 @@ elif mode == 'Classification Models':
 		st.divider( )
 		
 		# Rows of pairs of visualizations go here
-		st.caption( 'Feature Engineering Visualizations go here' )
+		visual_c1, visual_c2 = st.columns( [ 0.50, 0.50 ], border=True )
+		with visual_c1:
+			st.caption( 'Feature Engineering Visualizations go here' )
 		
+		with visual_c1:
+			st.caption( 'Feature Engineering Visualizations go here' )
+
+			
 		df_processed = st.session_state.get( 'df_processed', pd.DataFrame( ) )
 		if not has_classification_frame( df_processed ):
 			df_processed = df_working.copy( )
