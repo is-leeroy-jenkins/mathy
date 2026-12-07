@@ -7539,7 +7539,7 @@ elif mode == 'Classification Models':
 		with visual_c1:
 			st.caption( 'Feature Engineering Visualizations go here' )
 		
-		with visual_c1:
+		with visual_c2:
 			st.caption( 'Feature Engineering Visualizations go here' )
 
 			
