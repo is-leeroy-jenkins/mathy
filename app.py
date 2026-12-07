@@ -7667,6 +7667,7 @@ elif mode == 'Classification Models':
 					'embedding', list( df_input.columns ), df_output, df_reference=df_input ) )
 
 		st.divider( )
+		st.caption( 'Feature-Engineered data goes here' )
 		
 		charts = st.session_state.get( 'classification_feature_charts' )
 		if charts:
