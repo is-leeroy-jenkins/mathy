@@ -24,6 +24,53 @@ class ApplicationRuntime( unittest.TestCase ):
 		"""Verify embedding controls update and reset classification inputs."""
 		self.check_nonlinear_embeddings( 'Classification Models', 'classification', 'Species' )
 
+	def test_classification_feature_engineering_charts( self ) -> None:
+		"""Verify chart replacement, one-component projection, and invalidation."""
+		path = Path( __file__ ).resolve( ).parents[ 1 ] / 'app.py'
+		X, _ = make_s_curve( 40, random_state=42 )
+		df_source = pd.DataFrame( X, columns=[ 'Length', 'Width', 'Depth' ] )
+		df_source[ 'Description' ] = [ 'red apple', 'green pear' ] * 20
+		df_source[ 'Species' ] = [ 'A', 'B' ] * 20
+		with patch( 'pandas.read_excel', return_value=df_source ):
+			app = AppTest.from_file( str( path ), default_timeout=90 ).run( )
+			app.radio( key='ml_mode_radio' ).set_value( 'Classification Models' ).run( )
+			next( control for control in app.multiselect if control.label == 'Select Features' ).set_value(
+				[ 'Length', 'Width', 'Depth', 'Description' ] ).run( )
+			app.selectbox( key='classification_target' ).set_value( 'Species' )
+			app.button( key='classification_create_dataset' ).click( ).run( )
+			for method, columns, title in (
+					('count_vectorizer', [ 'Description' ], 'Count Vectorizer'),
+					('variance_threshold', [ 'Length', 'Width' ], 'Variance Threshold'),
+					('pca', [ 'Length', 'Width' ], 'PCA') ):
+				app.multiselect( key=f'classification_{method}_cols' ).set_value( columns )
+				if method == 'pca':
+					app.number_input( key='classification_pca_components' ).set_value( 1 )
+				app.button( key=f'classification_{method}_apply' ).click( ).run( )
+				self.assertFalse( app.exception, str( app.exception ) )
+				self.assertEqual( len( app.get( 'plotly_chart' ) ), 2 )
+				charts = app.session_state[ 'classification_feature_charts' ]
+				self.assertTrue( all( heading.startswith( title ) for _, heading in charts ) )
+			self.assertEqual( charts[ 0 ][ 0 ].data[ 0 ].type, 'histogram' )
+
+			app.multiselect( key='classification_isomap_cols' ).set_value( [ 'Depth' ] )
+			app.number_input( key='classification_isomap_neighbors' ).set_value( len( df_source ) )
+			app.button( key='classification_isomap_apply' ).click( ).run( )
+			self.assertTrue( app.error )
+			self.assertEqual( len( app.get( 'plotly_chart' ) ), 2 )
+			self.assertEqual( app.session_state[ 'classification_feature_charts' ][ 0 ][ 1 ],
+				charts[ 0 ][ 1 ] )
+
+			app.multiselect( key='classification_standard_scaler_cols' ).set_value( [ 'Depth' ] )
+			app.button( key='classification_standard_scaler_apply' ).click( ).run( )
+			self.assertFalse( app.exception, str( app.exception ) )
+			self.assertFalse( app.get( 'plotly_chart' ) )
+			app.multiselect( key='classification_pca_cols' ).set_value( [ 'Depth' ] )
+			app.number_input( key='classification_pca_components' ).set_value( 1 )
+			app.button( key='classification_pca_apply' ).click( ).run( )
+			self.assertEqual( len( app.get( 'plotly_chart' ) ), 2 )
+			app.button( key='classification_create_dataset' ).click( ).run( )
+			self.assertFalse( app.get( 'plotly_chart' ) )
+
 	def test_regression_nonlinear_embeddings( self ) -> None:
 		"""Verify embedding controls update and reset regression inputs."""
 		self.check_nonlinear_embeddings( 'Regression Models', 'regression', 'Outcome' )
@@ -62,7 +109,7 @@ class ApplicationRuntime( unittest.TestCase ):
 			app.button( key=f'{prefix}_create_dataset' ).click( ).run( )
 			self.assertFalse( app.exception, str( app.exception ) )
 			processing_sections = ( '##### Data Processing', '##### Processed Data',
-				'##### Dimensionality Reduction' )
+				'##### Feature Engineering' if prefix == 'classification' else '##### Dimensionality Reduction' )
 			self.assertEqual( [ item.value for item in app.markdown if item.value in
 				processing_sections ], list( processing_sections ) )
 			labels = [ block.label for block in [ *app.expander, *app.get( 'status' ) ] ]
@@ -90,6 +137,8 @@ class ApplicationRuntime( unittest.TestCase ):
 					app.button( key=f'{key}_apply' ).click( ).run( )
 					self.assertFalse( app.exception, str( app.exception ) )
 					self.assertFalse( app.error, str( app.error ) )
+					if prefix == 'classification':
+						self.assertEqual( len( app.get( 'plotly_chart' ) ), 2 )
 					df_result = app.session_state[ 'df_processed' ]
 					coordinates = [ f'{method}_1', f'{method}_2' ]
 					self.assertEqual( list( df_result.columns ), [ 'Unselected', target ] + coordinates )
@@ -117,6 +166,8 @@ class ApplicationRuntime( unittest.TestCase ):
 					self.assertFalse( app.exception, str( app.exception ) )
 					pd.testing.assert_frame_equal( app.session_state[ 'df_processed' ], df_working )
 					self.assertEqual( app.session_state[ 'active_features' ], features )
+					if prefix == 'classification':
+						self.assertNotIn( 'classification_feature_charts', app.session_state )
 					if method == 'lle':
 						if prefix == 'cluster':
 							self.assertNotIn( 'df_cluster_kmeans_results', app.session_state )
