@@ -5770,6 +5770,16 @@ elif mode == 'Classification Models':
 		blue_divider( )
 		st.markdown( '##### Data Processing' )
 		
+		blue_divider( )
+		df_processed = st.session_state.get( 'df_processed', pd.DataFrame( ) )
+		if not has_classification_frame( df_processed ):
+			df_processed = df_working.copy( )
+		
+		st.markdown( '##### Processed Data' )
+		st.caption(
+			f'Samples: {len( df_processed ):,} | Features: {len( df_processed.columns ):,}' )
+		render_data_editor( df_processed, key='classification_processed_data' )
+		
 		def has_classification_frame( df_frame: object ) -> bool:
 			"""Determine whether an object contains usable classification data.
 
@@ -5786,7 +5796,7 @@ elif mode == 'Classification Models':
 			"""
 			return (isinstance( df_frame, pd.DataFrame ) and not df_frame.empty and len(
 				df_frame.columns ) > 0)
-				
+		
 		def get_classification_source_signature( df_frame: pd.DataFrame ) -> tuple:
 			"""Create a signature for a classification working dataframe.
 
@@ -5824,16 +5834,16 @@ elif mode == 'Classification Models':
 			st.session_state[ 'df_model' ] = pd.DataFrame( )
 			st.session_state[ 'df_scores' ] = pd.DataFrame( )
 			st.session_state[ 'df_predictions' ] = pd.DataFrame( )
-			st.session_state[ 'X_data' ]=None
-			st.session_state[ 'X_train' ]=None
-			st.session_state[ 'X_test' ]=None
-			st.session_state[ 'y_train' ]=None
-			st.session_state[ 'y_test' ]=None
-			st.session_state[ 'y_series' ]=None
-			st.session_state[ 'y_prediction' ]=None
-			st.session_state[ 'model' ]=None
+			st.session_state[ 'X_data' ] = None
+			st.session_state[ 'X_train' ] = None
+			st.session_state[ 'X_test' ] = None
+			st.session_state[ 'y_train' ] = None
+			st.session_state[ 'y_test' ] = None
+			st.session_state[ 'y_series' ] = None
+			st.session_state[ 'y_prediction' ] = None
+			st.session_state[ 'model' ] = None
 			st.session_state[ 'elapsed_seconds' ] = 0.0
-			
+		
 		def get_classification_pipeline_frame( ) -> pd.DataFrame:
 			"""Return the active classification preprocessing dataframe.
 
@@ -5847,9 +5857,8 @@ elif mode == 'Classification Models':
 			df_current = st.session_state.get( 'df_processed', pd.DataFrame( ) )
 			if has_classification_frame( df_current ):
 				return df_current.copy( )
-			
 			return st.session_state[ 'df_working' ].copy( )
-			
+		
 		def get_classification_columns( numeric_only: bool = False,
 			categorical_only: bool = False ) -> list[ str ]:
 			"""Return selectable classification preprocessing columns.
@@ -5870,13 +5879,11 @@ elif mode == 'Classification Models':
 			if numeric_only:
 				return [ col for col in df_input.columns if
 					pd.api.types.is_numeric_dtype( df_input[ col ] ) ]
-			
 			if categorical_only:
 				return [ col for col in df_input.columns if
 					not pd.api.types.is_numeric_dtype( df_input[ col ] ) ]
-			
 			return df_input.columns.tolist( )
-			
+		
 		def prune_classification_multiselect( key: str, options: list[ str ] ) -> None:
 			"""Remove invalid values from a classification multiselect state key.
 
@@ -5914,8 +5921,8 @@ elif mode == 'Classification Models':
 			if key in st.session_state and st.session_state[ key ] not in options:
 				del st.session_state[ key ]
 		
-		def get_valid_classification_columns( column_names: list[ str ],
-			df_frame: pd.DataFrame ) -> list[ str ]:
+		def get_valid_classification_columns( column_names: list[ str ], df_frame: pd.DataFrame ) -> \
+		list[ str ]:
 			"""Return selected columns that remain available.
 
 			Purpose:
@@ -5931,9 +5938,8 @@ elif mode == 'Classification Models':
 			"""
 			if not column_names:
 				return [ ]
-			
 			return [ col for col in column_names if col in df_frame.columns ]
-			
+		
 		def get_numeric_classification_subset( df_frame: pd.DataFrame,
 			column_names: list[ str ] ) -> pd.DataFrame:
 			"""Return a numeric classification dataframe subset.
@@ -5971,11 +5977,11 @@ elif mode == 'Classification Models':
 			if not column_names:
 				st.warning( f'Select at least one available column for {label}.' )
 				return False
-			
 			return True
-			
-		def update_classification_pipeline_contract( df_before: pd.DataFrame, df_after: pd.DataFrame,
-			source_columns: list[ str ], preserve_source_names: bool ) -> None:
+		
+		def update_classification_pipeline_contract( df_before: pd.DataFrame,
+			df_after: pd.DataFrame, source_columns: list[ str ],
+			preserve_source_names: bool ) -> None:
 			"""Update classification feature and target column contracts.
 
 			Purpose:
@@ -5996,22 +6002,18 @@ elif mode == 'Classification Models':
 			source_columns = source_columns or [ ]
 			features_current = st.session_state.get( 'features', [ ] )
 			targets_current = st.session_state.get( 'targets', [ ] )
-			
 			if preserve_source_names:
 				st.session_state[ 'features' ] = [ col for col in features_current if
 					col in df_after.columns ]
 				st.session_state[ 'targets' ] = [ col for col in targets_current if
 					col in df_after.columns ]
 				return
-			
 			replacement_columns = [ col for col in df_after.columns if
 				col not in df_before.columns ]
-			
 			if not replacement_columns:
 				replacement_columns = [ col for col in df_after.columns if
 					col not in [ old_col for old_col in df_before.columns if
 						old_col not in source_columns ] ]
-			
 			features_next = [ ]
 			for col in features_current:
 				if col in source_columns:
@@ -6020,7 +6022,6 @@ elif mode == 'Classification Models':
 							features_next.append( new_col )
 				elif col in df_after.columns and col not in features_next:
 					features_next.append( col )
-			
 			targets_next = [ ]
 			for col in targets_current:
 				if col in source_columns:
@@ -6029,10 +6030,9 @@ elif mode == 'Classification Models':
 							targets_next.append( new_col )
 				elif col in df_after.columns and col not in targets_next:
 					targets_next.append( col )
-			
 			st.session_state[ 'features' ] = features_next
 			st.session_state[ 'targets' ] = targets_next
-			
+		
 		def commit_classification_processed_frame( df_before: pd.DataFrame, df_after: pd.DataFrame,
 			source_columns: list[ str ] | None = None, preserve_source_names: bool = True ) -> None:
 			"""Commit a classification preprocessing result.
@@ -6055,18 +6055,14 @@ elif mode == 'Classification Models':
 			"""
 			update_classification_pipeline_contract( df_before=df_before, df_after=df_after,
 				source_columns=source_columns or [ ], preserve_source_names=preserve_source_names )
-			
 			st.session_state[ 'df_processed' ] = df_after.copy( )
 			commit_frame( df_after )
 		
 		df_working_current = st.session_state[ 'df_working' ].copy( )
 		source_signature = get_classification_source_signature( df_working_current )
-		prior_signature = st.session_state.get( 'classification_processing_source_signature',
-			None )
-		
+		prior_signature = st.session_state.get( 'classification_processing_source_signature', None )
 		if prior_signature is not None and prior_signature != source_signature:
 			clear_classification_processed_state( )
-		
 		st.session_state[ 'classification_processing_source_signature' ] = source_signature
 		process_c1, process_c2 = st.columns( [ 0.50, 0.50 ], border=True )
 		with process_c1:
@@ -6075,13 +6071,11 @@ elif mode == 'Classification Models':
 				with st.expander( 'Standard Scaler', expanded=False ):
 					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
 						help=cfg.STANDARD_SCALER )
-					
 					options = get_classification_columns( numeric_only=True )
 					prune_classification_multiselect( 'classification_standard_scaler_cols',
 						options )
 					columns = st.multiselect( 'Columns', options=options,
 						key='classification_standard_scaler_cols' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( label='Apply', icon='✔️', use_container_width=True,
@@ -6095,15 +6089,12 @@ elif mode == 'Classification Models':
 									get_numeric_classification_subset( df_input,
 										columns ).to_numpy( ) )
 								df_output[ columns ] = result
-								commit_classification_processed_frame( df_input, df_output,
-									columns,
+								commit_classification_processed_frame( df_input, df_output, columns,
 									True )
 								st.success( 'Standard Scaler applied.' )
 								st.rerun( )
-					
 					with a2:
-						if st.button( label='Reset', icon='🔁',
-								key='classification_standard_reset',
+						if st.button( label='Reset', icon='🔁', key='classification_standard_reset',
 								use_container_width=True ):
 							clear_classification_processed_state( )
 							st.success( 'Processed data cleared.' )
@@ -6112,13 +6103,10 @@ elif mode == 'Classification Models':
 				with st.expander( 'Min-Max Scaler', expanded=False ):
 					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
 						help=cfg.MINMAX_SCALER )
-					
 					options = get_classification_columns( numeric_only=True )
-					prune_classification_multiselect( 'classification_minmax_scaler_cols',
-						options )
+					prune_classification_multiselect( 'classification_minmax_scaler_cols', options )
 					scale_cols = st.multiselect( 'Columns', options=options,
 						key='classification_minmax_scaler_cols' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( label='Apply', icon='✔️', key='classification_minmax_apply',
@@ -6136,7 +6124,6 @@ elif mode == 'Classification Models':
 									scale_cols, True )
 								st.success( 'Min-Max Scaler applied.' )
 								st.rerun( )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔄',
 								key='classification_minmax_scaler_reset',
@@ -6148,13 +6135,10 @@ elif mode == 'Classification Models':
 				with st.expander( 'Robust Scaler', expanded=False ):
 					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
 						help=cfg.ROBUST_SCALER )
-					
 					options = get_classification_columns( numeric_only=True )
-					prune_classification_multiselect( 'classification_robust_scaler_cols',
-						options )
+					prune_classification_multiselect( 'classification_robust_scaler_cols', options )
 					scale_cols = st.multiselect( 'Columns', options=options,
 						key='classification_robust_scaler_cols' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( label='Apply', icon='✔️', key='classification_robust_apply',
@@ -6172,7 +6156,6 @@ elif mode == 'Classification Models':
 									scale_cols, True )
 								st.success( 'Robust Scaler applied.' )
 								st.rerun( )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='classification_robust_scaler_reset',
@@ -6184,16 +6167,12 @@ elif mode == 'Classification Models':
 				with st.expander( 'Normal Scaler', expanded=False ):
 					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
 						help=cfg.NORMAL_SCALER )
-					
 					options = get_classification_columns( numeric_only=True )
-					prune_classification_multiselect( 'classification_normal_scaler_cols',
-						options )
+					prune_classification_multiselect( 'classification_normal_scaler_cols', options )
 					scale_cols = st.multiselect( 'Columns', options=options,
 						key='classification_normal_scaler_cols' )
-					
 					norm = st.selectbox( 'Norm', options=[ 'l1', 'l2', 'max' ], index=1,
 						key='classification_normal_scaler_norm' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( label='Apply', icon='✔️',
@@ -6212,7 +6191,6 @@ elif mode == 'Classification Models':
 									scale_cols, True )
 								st.success( 'NormalScaler applied.' )
 								st.rerun( )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='classification_normal_scaler_reset',
@@ -6224,13 +6202,10 @@ elif mode == 'Classification Models':
 				with st.expander( 'Max-Absolute Scaler', expanded=False ):
 					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
 						help=cfg.MAXABS_SCALER )
-					
 					options = get_classification_columns( numeric_only=True )
-					prune_classification_multiselect( 'classification_maxabs_scaler_cols',
-						options )
+					prune_classification_multiselect( 'classification_maxabs_scaler_cols', options )
 					scale_cols = st.multiselect( 'Columns', options=options,
 						key='classification_maxabs_scaler_cols' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( label='Apply', icon='✔️',
@@ -6249,7 +6224,6 @@ elif mode == 'Classification Models':
 									scale_cols, True )
 								st.success( 'MaxAbsScaler applied.' )
 								st.rerun( )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='classification_maxabs_scaler_reset',
@@ -6263,20 +6237,16 @@ elif mode == 'Classification Models':
 				with st.expander( 'Mean Imputer', expanded=False ):
 					st.caption( 'Imputer Description', width='stretch', text_alignment='left',
 						help=cfg.MEAN_IMPUTER )
-					
 					options = get_classification_columns( numeric_only=True )
 					prune_classification_multiselect( 'classification_mean_imputer_cols', options )
 					impute_cols = st.multiselect( 'Columns', options=options,
 						key='classification_mean_imputer_cols' )
-					
 					add_indicator = st.checkbox( 'Add Indicator Columns', value=False,
 						key='classification_mean_imputer_indicator' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( label='Apply', icon='✔️',
-								key='classification_mean_imputer_apply',
-								use_container_width=True ):
+								key='classification_mean_imputer_apply', use_container_width=True ):
 							df_input = get_classification_pipeline_frame( )
 							impute_cols = get_valid_classification_columns( impute_cols, df_input )
 							if require_classification_columns( impute_cols, 'Mean Imputer' ):
@@ -6285,18 +6255,15 @@ elif mode == 'Classification Models':
 								result = imputer.fit_transform(
 									get_numeric_classification_subset( df_input,
 										impute_cols ).to_numpy( ) )
-								
 								df_output = replace_columns( df_input, impute_cols, result,
 									'mean_imputer' )
 								commit_classification_processed_frame( df_input, df_output,
 									impute_cols, not bool( add_indicator ) )
 								st.success( 'MeanImputer applied.' )
 								st.rerun( )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
-								key='classification_mean_imputer_reset',
-								use_container_width=True ):
+								key='classification_mean_imputer_reset', use_container_width=True ):
 							clear_classification_processed_state( )
 							st.success( 'Processed data cleared.' )
 							st.rerun( )
@@ -6304,16 +6271,13 @@ elif mode == 'Classification Models':
 				with st.expander( 'Nearest Neighbor Imputer', expanded=False ):
 					st.caption( 'Imputer Description', width='stretch', text_alignment='left',
 						help=cfg.NEAREST_NEIGHBOR_IMPUTER )
-					
 					options = get_classification_columns( numeric_only=True )
 					prune_classification_multiselect( 'classification_nearest_imputer_cols',
 						options )
 					impute_cols = st.multiselect( 'Columns', options=options,
 						key='classification_nearest_imputer_cols' )
-					
 					neighbors = st.number_input( 'Neighbors', min_value=1, value=5, step=1,
 						key='classification_nearest_imputer_neighbors' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( label='Apply', icon='✔️',
@@ -6327,14 +6291,12 @@ elif mode == 'Classification Models':
 								result = imputer.fit_transform(
 									get_numeric_classification_subset( df_input,
 										impute_cols ).to_numpy( ) )
-								
 								df_output = replace_columns( df_input, impute_cols, result,
 									'nearest_imputer' )
 								commit_classification_processed_frame( df_input, df_output,
 									impute_cols, True )
 								st.success( 'Nearest Imputer applied.' )
 								st.rerun( )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='classification_nearest_imputer_reset',
@@ -6346,19 +6308,15 @@ elif mode == 'Classification Models':
 				with st.expander( 'Iterative Imputer', expanded=False ):
 					st.caption( 'Imputer Description', width='stretch', text_alignment='left',
 						help=cfg.ITERATIVE_IMPUTER )
-					
 					options = get_classification_columns( numeric_only=True )
 					prune_classification_multiselect( 'classification_iterative_imputer_cols',
 						options )
 					impute_cols = st.multiselect( 'Columns', options=options,
 						key='classification_iterative_imputer_cols' )
-					
 					max_iter = st.number_input( 'Max Iterations', min_value=1, value=10, step=1,
 						key='classification_iterative_imputer_max_iter' )
-					
 					random_state = st.number_input( 'Random State', min_value=0, value=0, step=1,
 						key='classification_iterative_imputer_random_state' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( 'Apply Iterative Imputer', icon='✔️',
@@ -6372,14 +6330,12 @@ elif mode == 'Classification Models':
 								result = imputer.fit_transform(
 									get_numeric_classification_subset( df_input,
 										impute_cols ).to_numpy( ) )
-								
 								df_output = replace_columns( df_input, impute_cols, result,
 									'iterative_imputer' )
 								commit_classification_processed_frame( df_input, df_output,
 									impute_cols, True )
 								st.success( 'Iterative Imputer applied.' )
 								st.rerun( )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='classification_iterative_imputer_reset',
@@ -6391,26 +6347,20 @@ elif mode == 'Classification Models':
 				with st.expander( 'Simple Imputer', expanded=False ):
 					st.caption( 'Imputer Description', width='stretch', text_alignment='left',
 						help=cfg.SIMPLE_IMPUTER )
-					
 					options = get_classification_columns( )
 					prune_classification_multiselect( 'classification_simple_imputer_cols',
 						options )
 					impute_cols = st.multiselect( 'Columns', options=options,
 						key='classification_simple_imputer_cols' )
-					
 					strategy = st.selectbox( 'Strategy',
 						options=[ 'mean', 'median', 'most_frequent', 'constant' ],
 						key='classification_simple_imputer_strategy' )
-					
 					fill_value = st.text_input( 'Fill Value', value='0.0',
 						key='classification_simple_imputer_fill_value' )
-					
 					add_indicator = st.checkbox( 'Add Indicator Columns', value=False,
 						key='classification_simple_imputer_indicator' )
-					
 					keep_empty_features = st.checkbox( 'Keep Empty Features', value=False,
 						key='classification_simple_imputer_keep_empty' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( 'Apply SimpleImputer', icon='✔️',
@@ -6426,11 +6376,9 @@ elif mode == 'Classification Models':
 								else:
 									df_values = df_input[ impute_cols ].copy( )
 									fill_object = fill_value
-								
 								imputer = SimpleImputer( strategy=strategy, fill_value=fill_object,
 									add_indicator=add_indicator,
 									keep_empty_features=keep_empty_features )
-								
 								result = imputer.fit_transform( df_values.to_numpy( ) )
 								df_output = replace_columns( df_input, impute_cols, result,
 									'simple_imputer' )
@@ -6438,7 +6386,6 @@ elif mode == 'Classification Models':
 									impute_cols, not bool( add_indicator ) )
 								st.success( 'Simple Imputer Applied' )
 								st.rerun( )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='classification_simple_imputer_reset',
@@ -6446,7 +6393,7 @@ elif mode == 'Classification Models':
 							clear_classification_processed_state( )
 							st.success( 'Processed data cleared.' )
 							st.rerun( )
-			
+		
 		with process_c2:
 			with st.expander( label='Data Encoding', icon='🔣', key='classification_encoders' ):
 				
@@ -6627,24 +6574,20 @@ elif mode == 'Classification Models':
 							clear_classification_processed_state( )
 							st.success( 'Processed data cleared.' )
 							st.rerun( )
-			
+							
 			with st.expander( label='Data Transformation', icon='⚡',
 					key='classification_transformers' ):
 				
 				with st.expander( 'Binarizer', expanded=False ):
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.BINARIZER )
-					
 					options = get_classification_columns( numeric_only=True )
 					prune_classification_multiselect( 'classification_binarizer_cols', options )
 					transform_cols = st.multiselect( 'Columns', options=options,
 						key='classification_binarizer_cols' )
-					
 					threshold = st.number_input( 'Threshold', value=0.0, step=0.1,
 						key='classification_binarizer_threshold' )
-					
 					copy = st.checkbox( 'Copy', value=True, key='classification_binarizer_copy' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( 'Apply Binarizer', key='classification_binarizer_apply',
@@ -6664,10 +6607,8 @@ elif mode == 'Classification Models':
 									transform_cols, True )
 								st.success( 'Binarizer applied.' )
 								st.rerun( )
-					
 					with a2:
-						if st.button( label='Reset', icon='🔁',
-								key='classification_binarizer_reset',
+						if st.button( label='Reset', icon='🔁', key='classification_binarizer_reset',
 								use_container_width=True ):
 							clear_classification_processed_state( )
 							st.success( 'Processed data cleared.' )
@@ -6676,26 +6617,20 @@ elif mode == 'Classification Models':
 				with st.expander( 'Label Binarizer', expanded=False ):
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.LABEL_BINARIZER )
-					
 					options = get_classification_columns( )
 					prune_classification_selectbox( 'classification_label_binarizer_col', options )
 					target_col = st.selectbox( 'Column', options=options,
 						key='classification_label_binarizer_col' )
-					
 					pos_label = st.number_input( 'Positive Label', value=1, step=1,
 						key='classification_label_binarizer_pos' )
-					
 					neg_label = st.number_input( 'Negative Label', value=0, step=1,
 						key='classification_label_binarizer_neg' )
-					
 					sparse_output = st.checkbox( 'Sparse Output', value=False,
 						key='classification_label_binarizer_sparse' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( 'Apply LabelBinarizer',
-								key='classification_lblbinarizer_apply',
-								use_container_width=True ):
+								key='classification_lblbinarizer_apply', use_container_width=True ):
 							df_input = get_classification_pipeline_frame( )
 							if target_col and target_col in df_input.columns:
 								transformer = LabelBinarizer( pos_label=int( pos_label ),
@@ -6712,11 +6647,9 @@ elif mode == 'Classification Models':
 								st.rerun( )
 							else:
 								st.warning( 'Select an available column for Label Binarizer.' )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
-								key='classification_lblbinarizer_reset',
-								use_container_width=True ):
+								key='classification_lblbinarizer_reset', use_container_width=True ):
 							clear_classification_processed_state( )
 							st.success( 'Processed data cleared.' )
 							st.rerun( )
@@ -6724,19 +6657,15 @@ elif mode == 'Classification Models':
 				with st.expander( 'Multi-Label Binarizer', expanded=False ):
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.MULTILABEL_BINARIZER )
-					
 					options = get_classification_columns( )
 					prune_classification_selectbox( 'classification_multilabel_binarizer_col',
 						options )
 					target_col = st.selectbox( 'Column', options=options,
 						key='classification_multilabel_binarizer_col' )
-					
 					delimiter = st.text_input( 'Delimiter', value=',',
 						key='classification_multilabel_binarizer_delimiter' )
-					
 					sparse_output = st.checkbox( 'Sparse Output', value=False,
 						key='classification_multilabel_binarizer_sparse' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( label='Apply', icon='✔️',
@@ -6758,7 +6687,6 @@ elif mode == 'Classification Models':
 							else:
 								st.warning(
 									'Select an available column for Multi-Label Binarizer.' )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='classification_multilabel_binarizer_reset',
@@ -6770,25 +6698,19 @@ elif mode == 'Classification Models':
 				with st.expander( 'TF-IDF Transformer', expanded=False ):
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.TDIDF_TRANSFORMER )
-					
 					options = get_classification_columns( numeric_only=True )
 					prune_classification_multiselect( 'classification_tfidf_transformer_cols',
 						options )
 					text_count_cols = st.multiselect( 'Count Matrix Columns', options=options,
 						key='classification_tfidf_transformer_cols' )
-					
 					norm = st.selectbox( 'Norm', options=[ 'l1', 'l2', None ], index=1,
 						key='classification_tfidf_transformer_norm' )
-					
 					use_idf = st.checkbox( 'Use IDF', value=True,
 						key='classification_tfidf_transformer_use_idf' )
-					
 					smooth_idf = st.checkbox( 'Smooth IDF', value=True,
 						key='classification_tfidf_transformer_smooth_idf' )
-					
 					sublinear_tf = st.checkbox( 'Sublinear TF', value=False,
 						key='classification_tfidf_transformer_sublinear' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( label='Apply', icon='✔️',
@@ -6811,7 +6733,6 @@ elif mode == 'Classification Models':
 									text_count_cols, True )
 								st.success( 'TFIDF Transformer Applied.' )
 								st.rerun( )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='classification_tfidf_transformer_reset',
@@ -6823,41 +6744,33 @@ elif mode == 'Classification Models':
 				with st.expander( 'Column Transformer', expanded=False ):
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.COLUMN_TRANSFORMER )
-					
 					all_options = get_classification_columns( )
 					df_column_input = get_classification_pipeline_frame( )
 					numeric_options = [ col for col in all_options if
 						pd.api.types.is_numeric_dtype( df_column_input[ col ] ) ]
 					categorical_options = [ col for col in all_options if
 						col not in numeric_options ]
-					
 					prune_classification_multiselect(
 						'classification_column_transformer_numeric_columns', numeric_options )
 					numeric_columns = st.multiselect( 'Numeric Columns', options=numeric_options,
 						key='classification_column_transformer_numeric_columns' )
-					
 					prune_classification_multiselect(
 						'classification_column_transformer_categorical_columns',
 						categorical_options )
 					categorical_columns = st.multiselect( 'Categorical Columns',
 						options=categorical_options,
 						key='classification_column_transformer_categorical_columns' )
-					
 					numeric_transform = st.selectbox( 'Numeric Transformer',
 						options=[ 'StandardScaler', 'MinMaxScaler', 'RobustScaler', 'MaxAbsScaler',
 							'Binarizer', 'None' ],
 						key='classification_column_transformer_numeric_transform' )
-					
 					categorical_transform = st.selectbox( 'Categorical Transformer',
 						options=[ 'OneHotEncoder', 'OrdinalEncoder', 'None' ],
 						key='classification_column_transformer_categorical_transform' )
-					
 					remainder = st.selectbox( 'Remainder', options=[ 'drop', 'passthrough' ],
 						key='classification_column_transformer_remainder' )
-					
 					sparse_threshold = st.slider( 'Sparse Threshold', min_value=0.0, max_value=1.0,
 						value=0.3, key='classification_column_transformer_sparse_threshold' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( 'Apply Column Transformer',
@@ -6868,7 +6781,6 @@ elif mode == 'Classification Models':
 								df_input )
 							categorical_columns = get_valid_classification_columns(
 								categorical_columns, df_input )
-							
 							transformers = [ ]
 							if numeric_columns and numeric_transform != 'None':
 								if numeric_transform == 'StandardScaler':
@@ -6881,23 +6793,18 @@ elif mode == 'Classification Models':
 									numeric_model = MaxAbsScaler( ).model
 								else:
 									numeric_model = Binarizer( ).model
-								
 								transformers.append( ('numeric', numeric_model, numeric_columns) )
-							
 							if categorical_columns and categorical_transform != 'None':
 								if categorical_transform == 'OneHotEncoder':
 									categorical_model = OneHotEncoder( sparse=False,
 										unknown='ignore' ).model
 								else:
 									categorical_model = OrdinalEncoder( ).model
-								
 								transformers.append(
 									('categorical', categorical_model, categorical_columns) )
-							
 							if transformers:
 								transformer = ColumnTransformer( transformers=transformers,
-									remainder=remainder, sparse_threshold=float(
-										sparse_threshold ),
+									remainder=remainder, sparse_threshold=float( sparse_threshold ),
 									n_jobs=None, transformer_weights=None, verbose=False )
 								result = transformer.fit_transform( df_input )
 								df_output = normalize_result_frame( result=result,
@@ -6910,7 +6817,6 @@ elif mode == 'Classification Models':
 							else:
 								st.warning( 'Select at least one transformer and matching '
 								            'column.' )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='classification_column_transformer_reset',
@@ -6918,37 +6824,31 @@ elif mode == 'Classification Models':
 							clear_classification_processed_state( )
 							st.success( 'Processed data cleared.' )
 							st.rerun( )
-
+							
 		# -----------------------------------------------------------------
 		# Dimensionality Reduction
 		# -----------------------------------------------------------------
 		blue_divider( )
 		st.markdown( '##### Dimensionality Reduction' )
-		reduciton_c1, reduciton_c2 = st.columns( [ 0.50, 0.50 ], border=True )
-		
-		with reduciton_c1:
+		reduction_c1, reduction_c2 = st.columns( [ 0.50, 0.50 ], border=True )
+		with reduction_c1:
 			with st.expander( label='Feature Extration', icon='⛏️',
 					key='classification_extractors' ):
 				
 				with st.expander( 'TF-IDF Vectorizer', expanded=False ):
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.TDIDF_VECTORIZER )
-					
 					options = get_classification_columns( )
 					prune_classification_multiselect( 'classification_tfidf_vectorizer_cols',
 						options )
 					text_cols = st.multiselect( 'Text Columns', options=options,
 						key='classification_tfidf_vectorizer_cols' )
-					
 					ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
 						key='classification_tfidf_vectorizer_ngram_max' )
-					
 					max_features = st.number_input( 'Max Features', min_value=0, value=0, step=1,
 						key='classification_tfidf_vectorizer_max_features' )
-					
 					use_idf = st.checkbox( 'Use IDF', value=True,
 						key='classification_tfidf_vectorizer_use_idf' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( label='Apply', icon='✔️',
@@ -6960,14 +6860,12 @@ elif mode == 'Classification Models':
 								transformer = TfidfVectorizer( ngram_range=(1, int( ngram_max )),
 									max_features=None if int( max_features ) == 0 else int(
 										max_features ), use_idf=bool( use_idf ) )
-								df_output = apply_text_vectorizer( df_input, text_cols,
-									transformer,
+								df_output = apply_text_vectorizer( df_input, text_cols, transformer,
 									'tfidf_vectorizer' )
 								commit_classification_processed_frame( df_input, df_output,
 									text_cols, False )
 								st.success( 'TFIDF Vectorizer Applied.' )
 								st.rerun( )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='classification_tfidf_vectorizer_reset',
@@ -6979,22 +6877,17 @@ elif mode == 'Classification Models':
 				with st.expander( 'Count Vectorizer', expanded=False ):
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.COUNT_VECTORIZER )
-					
 					options = get_classification_columns( )
 					prune_classification_multiselect( 'classification_count_vectorizer_cols',
 						options )
 					text_cols = st.multiselect( 'Text Columns', options=options,
 						key='classification_count_vectorizer_cols' )
-					
 					ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
 						key='classification_count_vectorizer_ngram_max' )
-					
 					max_features = st.number_input( 'Max Features', min_value=0, value=0, step=1,
 						key='classification_count_vectorizer_max_features' )
-					
 					binary = st.checkbox( 'Binary Counts', value=False,
 						key='classification_count_vectorizer_binary' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( label='Apply', icon='✔️',
@@ -7006,14 +6899,12 @@ elif mode == 'Classification Models':
 								transformer = CountVectorizer( ngram_range=(1, int( ngram_max )),
 									max_features=None if int( max_features ) == 0 else int(
 										max_features ), binary=bool( binary ) )
-								df_output = apply_text_vectorizer( df_input, text_cols,
-									transformer,
+								df_output = apply_text_vectorizer( df_input, text_cols, transformer,
 									'count_vectorizer' )
 								commit_classification_processed_frame( df_input, df_output,
 									text_cols, False )
 								st.success( 'Count Vectorizer Applied.' )
 								st.rerun( )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='classification_count_vectorizer_reset',
@@ -7025,25 +6916,19 @@ elif mode == 'Classification Models':
 				with st.expander( 'Hash Vectorizer', expanded=False ):
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.HASH_VECTORIZER )
-					
 					options = get_classification_columns( )
 					prune_classification_multiselect( 'classification_hash_vectorizer_cols',
 						options )
 					text_cols = st.multiselect( 'Text Columns', options=options,
 						key='classification_hash_vectorizer_cols' )
-					
 					n_features = st.number_input( 'Number of Features', min_value=8, value=1024,
 						step=8, key='classification_hash_vectorizer_n_features' )
-					
 					ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
 						key='classification_hash_vectorizer_ngram_max' )
-					
 					binary = st.checkbox( 'Binary', value=False,
 						key='classification_hash_vectorizer_binary' )
-					
 					alternate_sign = st.checkbox( 'Alternate Sign', value=True,
 						key='classification_hash_vectorizer_alternate_sign' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( label='Apply', icon='✔️',
@@ -7055,14 +6940,12 @@ elif mode == 'Classification Models':
 								transformer = HashVectorizer( num=int( n_features ),
 									ngram_range=(1, int( ngram_max )), binary=bool( binary ),
 									alternate_sign=bool( alternate_sign ) )
-								df_output = apply_text_vectorizer( df_input, text_cols,
-									transformer,
+								df_output = apply_text_vectorizer( df_input, text_cols, transformer,
 									'hash_vectorizer' )
 								commit_classification_processed_frame( df_input, df_output,
 									text_cols, False )
 								st.success( 'HashVectorizer Applied.' )
 								st.rerun( )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='classification_hash_vectorizer_reset',
@@ -7074,22 +6957,17 @@ elif mode == 'Classification Models':
 				with st.expander( 'Dictionary Vectorizer', expanded=False ):
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.DICT_VECTORIZER )
-					
 					options = get_classification_columns( )
 					prune_classification_multiselect( 'classification_dict_vectorizer_cols',
 						options )
 					dict_cols = st.multiselect( 'Columns', options=options,
 						key='classification_dict_vectorizer_cols' )
-					
 					separator = st.text_input( 'Separator', value='=',
 						key='classification_dict_vectorizer_separator' )
-					
 					sparse = st.checkbox( 'Sparse Output', value=True,
 						key='classification_dict_vectorizer_sparse' )
-					
 					sort = st.checkbox( 'Sort Feature Names', value=True,
 						key='classification_dict_vectorizer_sort' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( label='Apply', icon='✔️',
@@ -7099,8 +6977,7 @@ elif mode == 'Classification Models':
 							dict_cols = get_valid_classification_columns( dict_cols, df_input )
 							if require_classification_columns( dict_cols, 'Dictionary '
 							                                              'Vectorizer' ):
-								transformer = DictVectorizer( dtype=np.float64,
-									separator=separator,
+								transformer = DictVectorizer( dtype=np.float64, separator=separator,
 									sparse=bool( sparse ), sort=bool( sort ) )
 								df_output = apply_dict_transform( df_input, dict_cols, transformer,
 									'dict_vectorizer' )
@@ -7108,7 +6985,6 @@ elif mode == 'Classification Models':
 									dict_cols, False )
 								st.success( 'DictVectorizer applied.' )
 								st.rerun( )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='classification_dict_vectorizer_reset',
@@ -7120,19 +6996,15 @@ elif mode == 'Classification Models':
 				with st.expander( 'Feature Hasher', expanded=False ):
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.FEATURE_HASHER )
-					
 					options = get_classification_columns( )
 					prune_classification_multiselect( 'classification_feature_hasher_cols',
 						options )
 					hash_cols = st.multiselect( 'Columns', options=options,
 						key='classification_feature_hasher_cols' )
-					
 					n_features = st.number_input( 'Number of Features', min_value=8, value=1024,
 						step=8, key='classification_feature_hasher_n_features' )
-					
 					alternate_sign = st.checkbox( 'Alternate Sign', value=True,
 						key='classification_feature_hasher_alternate_sign' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( label='Apply', icon='✔️',
@@ -7150,7 +7022,6 @@ elif mode == 'Classification Models':
 									hash_cols, False )
 								st.success( 'FeatureHasher applied.' )
 								st.rerun( )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='classification_feature_hasher_reset',
@@ -7165,16 +7036,13 @@ elif mode == 'Classification Models':
 				with st.expander( 'Variance Threshold', expanded=False ):
 					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
 						help=cfg.VARIANCE_THRESHOLD )
-					
 					options = get_classification_columns( numeric_only=True )
 					prune_classification_multiselect( 'classification_variance_threshold_cols',
 						options )
 					select_cols = st.multiselect( 'Columns', options=options,
 						key='classification_variance_threshold_cols' )
-					
 					threshold = st.number_input( 'Threshold', min_value=0.0, value=0.0, step=0.01,
 						key='classification_variance_threshold_value' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( label='Apply', icon='✔️',
@@ -7196,7 +7064,6 @@ elif mode == 'Classification Models':
 									select_cols, preserve_name )
 								st.success( 'VarianceThreshold applied.' )
 								st.rerun( )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='classification_variance_threshold_reset',
@@ -7208,26 +7075,20 @@ elif mode == 'Classification Models':
 				with st.expander( 'Select-Best', expanded=False ):
 					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
 						help=cfg.SELECT_BEST )
-					
 					options = get_classification_columns( numeric_only=True )
 					prune_classification_multiselect( 'classification_selectbest_x_cols', options )
 					X_cols = st.multiselect( 'Feature Columns', options=options,
 						key='classification_selectbest_x_cols' )
-					
 					all_options = get_classification_columns( )
 					prune_classification_selectbox( 'classification_selectbest_target_col',
 						all_options )
 					target_col = st.selectbox( 'Target Column', options=all_options,
 						key='classification_selectbest_target_col' )
-					
 					score_name = st.selectbox( 'Score Function',
 						options=[ 'chi2', 'f_classif', 'f_regression', 'mutual_info_classif',
-							'mutual_info_regression' ],
-						key='classification_selectbest_score_name' )
-					
+							'mutual_info_regression' ], key='classification_selectbest_score_name' )
 					k_best = st.number_input( 'K', min_value=1, value=5, step=1,
 						key='classification_selectbest_k' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( label='Apply', icon='✔️',
@@ -7252,7 +7113,6 @@ elif mode == 'Classification Models':
 								else:
 									st.warning(
 										'Select an available target column for Select Best.' )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='classification_selectbest_reset', use_container_width=True ):
@@ -7263,27 +7123,22 @@ elif mode == 'Classification Models':
 				with st.expander( 'Select-Percent', expanded=False ):
 					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
 						help=cfg.SELECT_PERCENT )
-					
 					options = get_classification_columns( numeric_only=True )
 					prune_classification_multiselect( 'classification_selectpercent_x_cols',
 						options )
 					X_cols = st.multiselect( 'Feature Columns', options=options,
 						key='classification_selectpercent_x_cols' )
-					
 					all_options = get_classification_columns( )
 					prune_classification_selectbox( 'classification_selectpercent_target_col',
 						all_options )
 					target_col = st.selectbox( 'Target Column', options=all_options,
 						key='classification_selectpercent_target_col' )
-					
 					score_name = st.selectbox( 'Score Function',
 						options=[ 'chi2', 'f_classif', 'f_regression', 'mutual_info_classif',
 							'mutual_info_regression' ],
 						key='classification_selectpercent_score_name' )
-					
 					percentile = st.slider( 'Percentile', min_value=1, max_value=100, value=10,
 						key='classification_selectpercent_percentile' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( 'Apply SelectPercent',
@@ -7309,7 +7164,6 @@ elif mode == 'Classification Models':
 								else:
 									st.warning(
 										'Select an available target column for Select Percent.' )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='classification_selectpercent_reset',
@@ -7317,30 +7171,24 @@ elif mode == 'Classification Models':
 							clear_classification_processed_state( )
 							st.success( 'Processed data cleared.' )
 							st.rerun( )
-				
+							
 				with st.expander( 'Sequential Back Selection (SBS)', expanded=False ):
 					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
 						help=cfg.SBS )
-					
 					options = get_classification_columns( numeric_only=True )
 					prune_classification_multiselect( 'classification_sbs_x_cols', options )
 					X_cols = st.multiselect( 'Feature Columns', options=options,
 						key='classification_sbs_x_cols' )
-					
 					all_options = get_classification_columns( )
 					prune_classification_selectbox( 'classification_sbs_target_col', all_options )
 					target_col = st.selectbox( 'Target Column', options=all_options,
 						key='classification_sbs_target_col' )
-					
 					k_features = st.number_input( 'Features To Retain', min_value=1, value=1,
 						step=1, key='classification_sbs_k_features' )
-					
 					test_size = st.slider( 'Validation Split', min_value=0.10, max_value=0.50,
 						value=0.25, step=0.05, key='classification_sbs_test_size' )
-					
 					random_state = st.number_input( 'Random State', min_value=0, value=1, step=1,
 						key='classification_sbs_random_state' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( label='Apply', icon='✔️', key='classification_sbs_apply',
@@ -7365,34 +7213,28 @@ elif mode == 'Classification Models':
 									st.rerun( )
 								else:
 									st.warning( 'Select an available target column for SBS.' )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='classification_sbs_reset',
 								use_container_width=True ):
 							clear_classification_processed_state( )
 							st.success( 'Processed data cleared.' )
 							st.rerun( )
-				
+							
 				with st.expander( 'Recursive Feature Elimination (RFA)', expanded=False ):
 					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
 						help=cfg.RFE )
-					
 					options = get_classification_columns( numeric_only=True )
 					prune_classification_multiselect( 'classification_rfe_x_cols', options )
 					X_cols = st.multiselect( 'Feature Columns', options=options,
 						key='classification_rfe_x_cols' )
-					
 					all_options = get_classification_columns( )
 					prune_classification_selectbox( 'classification_rfe_target_col', all_options )
 					target_col = st.selectbox( 'Target Column', options=all_options,
 						key='classification_rfe_target_col' )
-					
 					k_features = st.number_input( 'Features To Retain', min_value=1, value=1,
 						step=1, key='classification_rfe_k_features' )
-					
 					verbose = st.number_input( 'Verbose', min_value=0, value=0, step=1,
 						key='classification_rfe_verbose' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( label='Apply', icon='✔️', key='classification_rfe_apply',
@@ -7401,7 +7243,8 @@ elif mode == 'Classification Models':
 							X_cols = get_valid_classification_columns( X_cols, df_input )
 							if require_classification_columns( X_cols, 'RFE' ):
 								if target_col and target_col in df_input.columns:
-									selector = RFE( estimator=DecisionTreeClassifier( random_state=42 ),
+									selector = RFE(
+										estimator=DecisionTreeClassifier( random_state=42 ),
 										k_features=int( min( k_features, len( X_cols ) ) ),
 										verbose=int( verbose ) )
 									X_input = get_numeric_classification_subset( df_input,
@@ -7416,7 +7259,6 @@ elif mode == 'Classification Models':
 									st.rerun( )
 								else:
 									st.warning( 'Select an available target column for RFE.' )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='classification_rfe_reset',
 								use_container_width=True ):
@@ -7424,31 +7266,25 @@ elif mode == 'Classification Models':
 							st.success( 'Processed data cleared.' )
 							st.rerun( )
 		
-		with reduciton_c2:
+		with reduction_c2:
 			with st.expander( label='Linear Projection', icon='⛏️',
 					key='classification_projectors' ):
 				
 				with st.expander( 'Canonical Correlation Analysis (CCA)', expanded=False ):
 					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
 						help=cfg.CCA )
-					
 					options = get_classification_columns( numeric_only=True )
 					prune_classification_multiselect( 'classification_cca_x_cols', options )
 					X_cols = st.multiselect( 'Predictor Columns', options=options,
 						key='classification_cca_x_cols' )
-					
 					prune_classification_multiselect( 'classification_cca_y_cols', options )
 					y_cols = st.multiselect( 'Target Columns', options=options,
 						key='classification_cca_y_cols' )
-					
 					n_components = st.number_input( 'Components', min_value=1, value=2, step=1,
 						key='classification_cca_components' )
-					
 					scale = st.checkbox( 'Scale', value=True, key='classification_cca_scale' )
-
 					max_iter = st.number_input( 'Max Iterations', min_value=1, value=500, step=1,
 						key='classification_cca_max_iter' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( label='Apply', icon='✔️', key='classification_cca_apply',
@@ -7460,10 +7296,12 @@ elif mode == 'Classification Models':
 									'CCA predictors' ) and require_classification_columns( y_cols,
 								'CCA targets' ):
 								if set( X_cols ).intersection( y_cols ):
-									st.warning( 'CCA predictor and target columns must be disjoint.' )
+									st.warning(
+										'CCA predictor and target columns must be disjoint.' )
 									st.stop( )
 								if n_components > min( len( X_cols ), len( y_cols ) ):
-									st.warning( 'CCA components cannot exceed either input column count.' )
+									st.warning(
+										'CCA components cannot exceed either input column count.' )
 									st.stop( )
 								selector = CCA( num=int( n_components ), scale=bool( scale ),
 									size=int( max_iter ) )
@@ -7477,7 +7315,6 @@ elif mode == 'Classification Models':
 								commit_frame( df_output )
 								st.success( 'CCA Applied.' )
 								st.rerun( )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='classification_cca_reset',
 								use_container_width=True ):
@@ -7488,19 +7325,15 @@ elif mode == 'Classification Models':
 				with st.expander( 'Principle Component Analysis (PCA)', expanded=False ):
 					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
 						help=cfg.PCA )
-					
 					options = get_classification_columns( numeric_only=True )
 					prune_classification_multiselect( 'classification_pca_cols', options )
 					select_cols = st.multiselect( 'Columns', options=options,
 						key='classification_pca_cols' )
-					
 					n_components = st.number_input( 'Components', min_value=1, value=2, step=1,
 						key='classification_pca_components' )
-					
 					solver = st.selectbox( 'SVD Solver',
 						options=[ 'auto', 'full', 'randomized', 'covariance_eigh', 'arpack' ],
 						key='classification_pca_solver' )
-					
 					a1, a2 = st.columns( 2 )
 					with a1:
 						if st.button( label='Apply', icon='✔️', key='classification_pca_apply',
@@ -7517,28 +7350,17 @@ elif mode == 'Classification Models':
 									select_cols, False )
 								st.success( 'PCA applied.' )
 								st.rerun( )
-					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='classification_pca_reset',
 								use_container_width=True ):
 							clear_classification_processed_state( )
 							st.success( 'Processed data cleared.' )
 							st.rerun( )
-
+			
 			render_nonlinear_embeddings( 'classification', df_working,
 				get_classification_pipeline_frame( ), clear_classification_processed_state,
 				commit_classification_processed_frame )
-
-		blue_divider( )
-		df_processed = st.session_state.get( 'df_processed', pd.DataFrame( ) )
-		if not has_classification_frame( df_processed ):
-			df_processed = df_working.copy( )
-		
-		st.markdown( '##### Processed Data' )
-		st.caption(
-			f'Samples: {len( df_processed ):,} | Features: {len( df_processed.columns ):,}' )
-		render_data_editor( df_processed, key='classification_processed_data' )
-		
+			
 		# ------------------------------------------------------------------
 		# MODEL TRAINING
 		# ------------------------------------------------------------------
