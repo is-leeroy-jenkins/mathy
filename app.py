@@ -569,6 +569,7 @@ def reset_classification_mode_state( ) -> None:
 		'df_targets', 'features', 'targets', 'selected_all', 'active_features', 'active_targets',
 		'X_data', 'X_train', 'X_test', 'y_train', 'y_test', 'y_series', 'y_prediction', 'model',
 		'elapsed_seconds', 'target_count', 'classification_feature_charts',
+		'classification_feature_engineering_input',
 		'classification_embedding_baseline', 'classification_processing_source_signature' ]
 	
 	clear_keys( classification_keys )
@@ -1150,7 +1151,7 @@ def clear_clustering_results( ) -> None:
 		or key == 'df_cluster' ] )
 
 
-def record_classification_feature_charts( method: str, operation: str, source_columns: list[ str ], df_output: pd.DataFrame, details: Optional[ pd.Series ]=None, df_reference: Optional[ pd.DataFrame ]=None ) -> None:
+def record_classification_feature_charts( method: str, operation: str, source_columns: list[ str ], df_input: pd.DataFrame, df_output: pd.DataFrame, details: Optional[ pd.Series ]=None, df_reference: Optional[ pd.DataFrame ]=None, target_column: str='' ) -> None:
 	"""Record two figures for the latest successful Classification feature operation.
 
 	Purpose:
@@ -1160,16 +1161,19 @@ def record_classification_feature_charts( method: str, operation: str, source_co
 	    method (str): Display name of the applied method.
 	    operation (str): Extraction, selection, projection, or embedding.
 	    source_columns (list[str]): Input columns used by the operation.
+	    df_input (pd.DataFrame): Full dataframe immediately before Apply.
 	    df_output (pd.DataFrame): Generated features or retained original features.
 	    details (Optional[pd.Series]): Fitted scores, ranks, or explained variance by feature.
-	    df_reference (Optional[pd.DataFrame]): Aligned CCA scores or original embedding inputs.
+	    df_reference (Optional[pd.DataFrame]): Aligned CCA target scores.
+	    target_column (str): Target name captured before a projection changes column roles.
 
 	Returns:
-	    None: Stores the two figures and their titles in session state.
+	    None: Stores the input snapshot and the two titled figures in session state.
 	"""
 	throw_if( 'method', method )
 	throw_if( 'operation', operation )
 	throw_if( 'source_columns', source_columns )
+	throw_if( 'df_input', df_input )
 	if operation == 'extraction':
 		left_title, right_title = 'Feature counts', 'Most used generated features'
 		left = go.Figure( go.Bar( x=[ 'Input columns', 'Generated features' ],
@@ -1181,44 +1185,73 @@ def record_classification_feature_charts( method: str, operation: str, source_co
 	elif operation == 'selection':
 		left_title = 'Feature retention'
 		retained = list( df_output.columns )
-		left = go.Figure( go.Bar( x=[ 'Retained', 'Removed' ],
-			y=[ len( retained ), len( source_columns ) - len( retained ) ] ) )
+		removed = [ column for column in source_columns if column not in retained ]
+		left, right = go.Figure( ), go.Figure( )
+		right_title = details.name if details is not None else 'Feature selection decisions'
+		for status, columns, color, pattern in (
+				('Retained', retained, '#38BDF8', ''), ('Removed', removed, '#F59E0B', '/') ):
+			marker = { 'color': color, 'pattern': { 'shape': pattern } }
+			left.add_bar( name=status, x=[ status ], y=[ len( columns ) ], marker=marker,
+				hovertemplate='%{x}: %{y} features<extra></extra>' )
+			if details is None:
+				shown = columns[ :6 ]
+				if shown:
+					right.add_scatter( name=status, x=[ status ] * len( shown ), y=shown,
+						mode='markers', marker={ 'color': color,
+							'symbol': 'circle' if status == 'Retained' else 'x' },
+						hovertemplate='%{y}<br>%{x}<extra></extra>' )
+			else:
+				scores = details.reindex( columns ).replace( [ np.inf, -np.inf ], np.nan ).dropna( )
+				scores = scores.nsmallest( 6 ) if right_title == 'Feature ranks' else scores.nlargest( 6 )
+				if not scores.empty:
+					right.add_bar( name=status, x=scores.index.tolist( ), y=scores.tolist( ),
+						marker=marker, hovertemplate='%{x}<br>%{y:.4g}<extra>%{fullData.name}</extra>' )
+		left.update_layout( showlegend=True )
+		left.update_yaxes( title_text='Features' )
+		right.update_layout( showlegend=True )
 		if details is not None:
-			right_title = details.name
-			details = details.replace( [ np.inf, -np.inf ], np.nan ).dropna( )
-		else:
-			details = pd.Series( dtype=float )
-		if details.empty:
-			right_title = 'Feature selection decisions'
-			removed = [ column for column in source_columns if column not in retained ]
-			right = go.Figure( go.Scatter( x=[ 'Retained' ] * min( len( retained ), 6 )
-				+ [ 'Removed' ] * min( len( removed ), 6 ), y=retained[ :6 ] + removed[ :6 ],
-				mode='markers' ) )
-		else:
-			details = details.nsmallest( 12 ) if right_title == 'Feature ranks' else details.nlargest( 12 )
-			right = go.Figure( go.Bar( x=details.index.tolist( ), y=details.tolist( ),
-				text=[ 'Retained' if column in retained else 'Removed' for column in details.index ] ) )
+			right.update_yaxes( title_text=right_title )
+			if not right.data:
+				right.add_annotation( text='No finite scores or ranks to display', showarrow=False )
 	else:
 		left_title = 'Output coordinates'
-		sample = np.random.default_rng( 42 ).choice( len( df_output ),
-			size=min( 500, len( df_output ) ), replace=False )
+		target_column = target_column or next( iter( get_target_columns( df_input ) ), '' )
+		labels = df_input[ target_column ] if target_column else pd.Series(
+			'All rows', index=df_input.index )
+		codes, classes = pd.factorize( labels )
+		rng = np.random.default_rng( 42 )
+		sample = rng.permutation( len( df_output ) )
+		# Include one row per class before filling the remaining sample.
+		_, first = np.unique( codes[ sample ], return_index=True )
+		sample = np.concatenate( [ sample[ first ], np.delete( sample, first ) ] )[ :500 ]
 		df_sample = df_output.iloc[ sample ]
 		x = df_sample.columns[ 0 ]
-		if len( df_sample.columns ) > 1:
-			y = df_sample.columns[ 1 ]
-			left = go.Figure( go.Scatter( x=df_sample[ x ].tolist( ), y=df_sample[ y ].tolist( ),
-				mode='markers' ) )
-			left.update_yaxes( title_text=str( y ) )
-		else:
-			left = go.Figure( go.Histogram( x=df_sample[ x ].tolist( ) ) )
-			left.update_yaxes( title_text='Rows' )
+		left = go.Figure( )
+		for index, code in enumerate( np.unique( codes[ sample ] ) ):
+			df_class = df_sample.iloc[ codes[ sample ] == code ]
+			label = str( classes[ code ] ) if code >= 0 else 'Missing target'
+			if len( df_sample.columns ) > 1:
+				y = df_sample.columns[ 1 ]
+				left.add_scatter( name=label, x=df_class[ x ].tolist( ), y=df_class[ y ].tolist( ),
+					mode='markers', marker={ 'symbol': ( 'circle', 'diamond', 'square',
+						'triangle-up', 'x', 'cross', 'star', 'hexagon' )[ index % 8 ] },
+					customdata=df_class.index.map( str ).tolist( ),
+					hovertemplate=f'Row %{{customdata}}<br>{x}: %{{x:.4g}}<br>{y}: %{{y:.4g}}'
+						'<extra>%{fullData.name}</extra>' )
+				left.update_yaxes( title_text=str( y ) )
+			else:
+				left.add_histogram( name=label, x=df_class[ x ].tolist( ), bingroup='coordinate',
+					opacity=0.65, hovertemplate='%{x:.4g}<br>%{y} rows<extra>%{fullData.name}</extra>' )
+				left.update_yaxes( title_text='Rows' )
+		left.update_layout( barmode='overlay', showlegend=bool( target_column ),
+			legend_title_text=str( target_column ) )
 		left.update_xaxes( title_text=str( x ) )
 		if operation == 'embedding':
 			right_title = 'Nearest-neighbor overlap'
 			k = min( 5, len( sample ) - 1 )
 			if k > 0:
 				original_neighbors = NearestNeighbors( n_neighbors=k ).fit(
-					df_reference.iloc[ sample ].to_numpy( ) ).kneighbors( return_distance=False )
+					df_input[ source_columns ].iloc[ sample ].to_numpy( ) ).kneighbors( return_distance=False )
 				embedded_neighbors = NearestNeighbors( n_neighbors=k ).fit(
 					df_sample.to_numpy( ) ).kneighbors( return_distance=False )
 				overlap = [ len( set( before ).intersection( after ) ) / k
@@ -1238,6 +1271,7 @@ def record_classification_feature_charts( method: str, operation: str, source_co
 			right = go.Figure( go.Bar( x=details.index.tolist( ), y=details.tolist( ) ) )
 			if details.empty:
 				right.add_annotation( text='Undefined for constant components', showarrow=False )
+	st.session_state[ 'classification_feature_engineering_input' ] = df_input.copy( )
 	st.session_state[ 'classification_feature_charts' ] = (
 		(left, f'{method} · {left_title}'), (right, f'{method} · {right_title}') )
 
@@ -1245,7 +1279,7 @@ def record_classification_feature_charts( method: str, operation: str, source_co
 def render_nonlinear_embeddings( prefix: str, df_working: pd.DataFrame,
 	df_processed: Optional[ pd.DataFrame ], clear_results: Optional[ Callable[ [ ], None ] ]=None,
 	commit_processed: Optional[ Callable[ [ pd.DataFrame, pd.DataFrame, list[ str ], bool ], None ] ]=None,
-	record_embedding: Optional[ Callable[ [ str, pd.DataFrame, pd.DataFrame ], None ] ]=None ) -> None:
+	record_embedding: Optional[ Callable[ [ str, list[ str ], pd.DataFrame, pd.DataFrame ], None ] ]=None ) -> None:
 	"""Render the four non-linear embedding controls for a model mode.
 
 	Purpose:
@@ -1352,7 +1386,7 @@ def render_nonlinear_embeddings( prefix: str, df_working: pd.DataFrame,
 									st.session_state[ 'df_processed' ] = df_output
 									commit_frame( df_output )
 								if record_embedding is not None:
-									record_embedding( label, df_input[ select_cols ], df_embedding )
+									record_embedding( label, select_cols, df_input, df_embedding )
 								st.success( f'{label} applied.' )
 								st.rerun( )
 
@@ -5838,6 +5872,7 @@ elif mode == 'Classification Models':
 			    state.
 			"""
 			st.session_state.pop( 'classification_feature_charts', None )
+			st.session_state.pop( 'classification_feature_engineering_input', None )
 			st.session_state[ 'df_processed' ] = pd.DataFrame( )
 			st.session_state[ 'df_features' ] = pd.DataFrame( )
 			st.session_state[ 'df_targets' ] = pd.DataFrame( )
@@ -6168,6 +6203,7 @@ elif mode == 'Classification Models':
 			
 			st.session_state[ 'df_processed' ] = df_after.copy( )
 			st.session_state.pop( 'classification_feature_charts', None )
+			st.session_state.pop( 'classification_feature_engineering_input', None )
 			commit_frame( df_after )
 		
 		df_working_current = st.session_state[ 'df_working' ].copy( )
@@ -7030,7 +7066,7 @@ elif mode == 'Classification Models':
 							st.success( 'Processed data cleared.' )
 							st.rerun( )
 
-		processed_data_container = st.container( )
+		feature_input_container = st.container( )
 
 		# -----------------------------------------------------------------
 		# Feature Engineering
@@ -7077,7 +7113,7 @@ elif mode == 'Classification Models':
 									'tfidf_vectorizer' )
 								commit_classification_processed_frame( df_input, df_output,
 									text_cols, False )
-								record_classification_feature_charts( 'TF-IDF Vectorizer', 'extraction', text_cols,
+								record_classification_feature_charts( 'TF-IDF Vectorizer', 'extraction', text_cols, df_input,
 									df_output.iloc[ :, df_input.shape[ 1 ] - len( text_cols ): ] )
 								st.success( 'TFIDF Vectorizer Applied.' )
 								st.rerun( )
@@ -7125,7 +7161,7 @@ elif mode == 'Classification Models':
 									'count_vectorizer' )
 								commit_classification_processed_frame( df_input, df_output,
 									text_cols, False )
-								record_classification_feature_charts( 'Count Vectorizer', 'extraction', text_cols,
+								record_classification_feature_charts( 'Count Vectorizer', 'extraction', text_cols, df_input,
 									df_output.iloc[ :, df_input.shape[ 1 ] - len( text_cols ): ] )
 								st.success( 'Count Vectorizer Applied.' )
 								st.rerun( )
@@ -7176,7 +7212,7 @@ elif mode == 'Classification Models':
 									'hash_vectorizer' )
 								commit_classification_processed_frame( df_input, df_output,
 									text_cols, False )
-								record_classification_feature_charts( 'Hash Vectorizer', 'extraction', text_cols,
+								record_classification_feature_charts( 'Hash Vectorizer', 'extraction', text_cols, df_input,
 									df_output.iloc[ :, df_input.shape[ 1 ] - len( text_cols ): ] )
 								st.success( 'HashVectorizer Applied.' )
 								st.rerun( )
@@ -7224,7 +7260,7 @@ elif mode == 'Classification Models':
 									'dict_vectorizer' )
 								commit_classification_processed_frame( df_input, df_output,
 									dict_cols, False )
-								record_classification_feature_charts( 'Dictionary Vectorizer', 'extraction', dict_cols,
+								record_classification_feature_charts( 'Dictionary Vectorizer', 'extraction', dict_cols, df_input,
 									df_output.iloc[ :, df_input.shape[ 1 ] - len( dict_cols ): ] )
 								st.success( 'DictVectorizer applied.' )
 								st.rerun( )
@@ -7268,7 +7304,7 @@ elif mode == 'Classification Models':
 									'feature_hasher' )
 								commit_classification_processed_frame( df_input, df_output,
 									hash_cols, False )
-								record_classification_feature_charts( 'Feature Hasher', 'extraction', hash_cols,
+								record_classification_feature_charts( 'Feature Hasher', 'extraction', hash_cols, df_input,
 									df_output.iloc[ :, df_input.shape[ 1 ] - len( hash_cols ): ] )
 								st.success( 'FeatureHasher applied.' )
 								st.rerun( )
@@ -7317,7 +7353,7 @@ elif mode == 'Classification Models':
 								commit_classification_processed_frame( df_input, df_output,
 									select_cols, preserve_name )
 								retained = [ column for column, keep in zip( select_cols, selector.model.get_support( ) ) if keep ]
-								record_classification_feature_charts( 'Variance Threshold', 'selection', select_cols,
+								record_classification_feature_charts( 'Variance Threshold', 'selection', select_cols, df_input,
 									df_input[ retained ], pd.Series( selector.model.variances_, index=select_cols, name='Feature variances' ) )
 								st.success( 'VarianceThreshold applied.' )
 								st.rerun( )
@@ -7373,7 +7409,7 @@ elif mode == 'Classification Models':
 									commit_classification_processed_frame( df_input, df_output,
 										X_cols, False )
 									retained = [ column for column, keep in zip( X_cols, selector.model.get_support( ) ) if keep ]
-									record_classification_feature_charts( 'Select Best', 'selection', X_cols,
+									record_classification_feature_charts( 'Select Best', 'selection', X_cols, df_input,
 										df_input[ retained ], pd.Series( selector.model.scores_, index=X_cols, name='Feature scores' ) )
 									st.success( 'Select Best Applied.' )
 									st.rerun( )
@@ -7433,7 +7469,7 @@ elif mode == 'Classification Models':
 									commit_classification_processed_frame( df_input, df_output,
 										X_cols, False )
 									retained = [ column for column, keep in zip( X_cols, selector.model.get_support( ) ) if keep ]
-									record_classification_feature_charts( 'Select Percent', 'selection', X_cols,
+									record_classification_feature_charts( 'Select Percent', 'selection', X_cols, df_input,
 										df_input[ retained ], pd.Series( selector.model.scores_, index=X_cols, name='Feature scores' ) )
 									st.success( 'SelectPercent applied.' )
 									st.rerun( )
@@ -7493,7 +7529,7 @@ elif mode == 'Classification Models':
 									commit_classification_processed_frame( df_input, df_output,
 										X_cols, False )
 									retained = [ X_cols[ i ] for i in selector.indices_ ]
-									record_classification_feature_charts( 'Sequential Back Selection', 'selection', X_cols,
+									record_classification_feature_charts( 'Sequential Back Selection', 'selection', X_cols, df_input,
 										df_input[ retained ] )
 									st.success( 'SBS applied.' )
 									st.rerun( )
@@ -7547,7 +7583,7 @@ elif mode == 'Classification Models':
 									commit_classification_processed_frame( df_input, df_output,
 										X_cols, False )
 									retained = [ column for column, keep in zip( X_cols, selector.model.get_support( ) ) if keep ]
-									record_classification_feature_charts( 'Recursive Feature Elimination', 'selection', X_cols,
+									record_classification_feature_charts( 'Recursive Feature Elimination', 'selection', X_cols, df_input,
 										df_input[ retained ], pd.Series( selector.model.ranking_, index=X_cols, name='Feature ranks' ) )
 									st.success( 'RFE applied.' )
 									st.rerun( )
@@ -7609,12 +7645,14 @@ elif mode == 'Classification Models':
 										X_cols ).to_numpy( ),
 									get_numeric_classification_subset( df_input,
 										y_cols ).to_numpy( ) )
+								target_column = next( iter( get_target_columns( df_input ) ), '' )
 								df_output = commit_cca_columns( df_input, X_cols, y_cols, result )
 								st.session_state[ 'df_processed' ] = df_output.copy( )
 								commit_frame( df_output )
 								count = result[ 0 ].shape[ 1 ]
-								record_classification_feature_charts( 'CCA', 'projection', X_cols,
-									df_output.iloc[ :, -2 * count:-count ], df_reference=df_output.iloc[ :, -count: ] )
+								record_classification_feature_charts( 'CCA', 'projection', X_cols, df_input,
+									df_output.iloc[ :, -2 * count:-count ], df_reference=df_output.iloc[ :, -count: ],
+									target_column=target_column )
 								st.success( 'CCA Applied.' )
 								st.rerun( )
 					
@@ -7652,13 +7690,14 @@ elif mode == 'Classification Models':
 								result = selector.fit_transform(
 									get_numeric_classification_subset( df_input,
 										select_cols ).to_numpy( ) )
+								target_column = next( iter( get_target_columns( df_input ) ), '' )
 								df_output = replace_columns( df_input, select_cols, result, 'pca' )
 								commit_classification_processed_frame( df_input, df_output,
 									select_cols, False )
 								df_components = df_output.iloc[ :, -result.shape[ 1 ]: ]
-								record_classification_feature_charts( 'PCA', 'projection', select_cols, df_components,
+								record_classification_feature_charts( 'PCA', 'projection', select_cols, df_input, df_components,
 									pd.Series( selector.explained_variance_ratio, index=df_components.columns,
-										name='Explained variance ratio' ) )
+										name='Explained variance ratio' ), target_column=target_column )
 								st.success( 'PCA applied.' )
 								st.rerun( )
 					
@@ -7673,13 +7712,14 @@ elif mode == 'Classification Models':
 				get_classification_pipeline_frame( ),
 				lambda: clear_classification_processed_state( restore_working_selection=False ),
 				commit_classification_processed_frame,
-				lambda label, df_input, df_output: record_classification_feature_charts( label,
-					'embedding', list( df_input.columns ), df_output, df_reference=df_input ) )
+				lambda label, columns, df_input, df_output: record_classification_feature_charts( label,
+					'embedding', columns, df_input, df_output ) )
 
 		st.divider( )
 		charts = st.session_state.get( 'classification_feature_charts' )
 		if charts:
-			st.markdown( '##### Feature-Engineered Data' )
+			st.markdown( '##### Feature Engineering Output' )
+			st.caption( 'Model Training uses this output. The next Apply starts from it.' )
 			render_data_editor( st.session_state[ 'df_processed' ],
 				key='classification_feature_engineered_data', disabled=True )
 			for index, (container, (figure, title)) in enumerate( zip(
@@ -7694,13 +7734,14 @@ elif mode == 'Classification Models':
 		if not has_classification_frame( df_processed ):
 			df_processed = df_working.copy( )
 		
-		with processed_data_container:
+		with feature_input_container:
 			st.divider( )
-			st.markdown( '##### Processed Data' )
-			st.caption(
-				f'Samples: {len( df_processed ):,} | Features: {len( df_processed.columns ):,}' )
-			render_data_editor( df_processed, key='classification_processed_data' )
-		
+			st.markdown( '##### Feature Engineering Input' )
+			df_feature_input = st.session_state.get( 'classification_feature_engineering_input', df_processed )
+			st.caption( 'Input to the latest successful Apply.' if charts else
+				'Current data available for the next Apply.' )
+			render_data_editor( df_feature_input, key='classification_processed_data', disabled=True )
+
 		# ------------------------------------------------------------------
 		# MODEL TRAINING
 		# ------------------------------------------------------------------
