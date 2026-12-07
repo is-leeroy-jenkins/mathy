@@ -7536,7 +7536,7 @@ elif mode == 'Classification Models':
 		st.divider( )
 		
 		# Rows of pairs of visualizations go here
-		
+		st.caption( 'Feature Engineering Visualizations go here' )
 		
 		df_processed = st.session_state.get( 'df_processed', pd.DataFrame( ) )
 		if not has_classification_frame( df_processed ):
