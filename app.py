@@ -569,7 +569,6 @@ def reset_classification_mode_state( ) -> None:
 		'df_targets', 'features', 'targets', 'selected_all', 'active_features', 'active_targets',
 		'X_data', 'X_train', 'X_test', 'y_train', 'y_test', 'y_series', 'y_prediction', 'model',
 		'elapsed_seconds', 'target_count', 'classification_feature_charts',
-		'classification_feature_engineering_input',
 		'classification_embedding_baseline', 'classification_processing_source_signature' ]
 	
 	clear_keys( classification_keys )
@@ -1168,7 +1167,7 @@ def record_classification_feature_charts( method: str, operation: str, source_co
 	    target_column (str): Target name captured before a projection changes column roles.
 
 	Returns:
-	    None: Stores the input snapshot and the two titled figures in session state.
+	    None: Stores the two titled figures in session state.
 	"""
 	throw_if( 'method', method )
 	throw_if( 'operation', operation )
@@ -1271,7 +1270,6 @@ def record_classification_feature_charts( method: str, operation: str, source_co
 			right = go.Figure( go.Bar( x=details.index.tolist( ), y=details.tolist( ) ) )
 			if details.empty:
 				right.add_annotation( text='Undefined for constant components', showarrow=False )
-	st.session_state[ 'classification_feature_engineering_input' ] = df_input.copy( )
 	st.session_state[ 'classification_feature_charts' ] = (
 		(left, f'{method} · {left_title}'), (right, f'{method} · {right_title}') )
 
@@ -5872,7 +5870,6 @@ elif mode == 'Classification Models':
 			    state.
 			"""
 			st.session_state.pop( 'classification_feature_charts', None )
-			st.session_state.pop( 'classification_feature_engineering_input', None )
 			st.session_state[ 'df_processed' ] = pd.DataFrame( )
 			st.session_state[ 'df_features' ] = pd.DataFrame( )
 			st.session_state[ 'df_targets' ] = pd.DataFrame( )
@@ -6203,7 +6200,6 @@ elif mode == 'Classification Models':
 			
 			st.session_state[ 'df_processed' ] = df_after.copy( )
 			st.session_state.pop( 'classification_feature_charts', None )
-			st.session_state.pop( 'classification_feature_engineering_input', None )
 			commit_frame( df_after )
 		
 		df_working_current = st.session_state[ 'df_working' ].copy( )
@@ -7066,7 +7062,7 @@ elif mode == 'Classification Models':
 							st.success( 'Processed data cleared.' )
 							st.rerun( )
 
-		feature_input_container = st.container( )
+		processed_data_container = st.container( )
 
 		# -----------------------------------------------------------------
 		# Feature Engineering
@@ -7718,8 +7714,7 @@ elif mode == 'Classification Models':
 		st.divider( )
 		charts = st.session_state.get( 'classification_feature_charts' )
 		if charts:
-			st.markdown( '##### Feature Engineering Output' )
-			st.caption( 'Model Training uses this output. The next Apply starts from it.' )
+			st.markdown( '##### Feature-Engineered Data' )
 			render_data_editor( st.session_state[ 'df_processed' ],
 				key='classification_feature_engineered_data', disabled=True )
 			for index, (container, (figure, title)) in enumerate( zip(
@@ -7734,13 +7729,12 @@ elif mode == 'Classification Models':
 		if not has_classification_frame( df_processed ):
 			df_processed = df_working.copy( )
 		
-		with feature_input_container:
+		with processed_data_container:
 			st.divider( )
-			st.markdown( '##### Feature Engineering Input' )
-			df_feature_input = st.session_state.get( 'classification_feature_engineering_input', df_processed )
-			st.caption( 'Input to the latest successful Apply.' if charts else
-				'Current data available for the next Apply.' )
-			render_data_editor( df_feature_input, key='classification_processed_data', disabled=True )
+			st.markdown( '##### Processed Data' )
+			st.caption(
+				f'Samples: {len( df_processed ):,} | Features: {len( df_processed.columns ):,}' )
+			render_data_editor( df_processed, key='classification_processed_data' )
 
 		# ------------------------------------------------------------------
 		# MODEL TRAINING

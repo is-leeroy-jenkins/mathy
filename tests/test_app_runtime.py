@@ -38,7 +38,6 @@ class ApplicationRuntime( unittest.TestCase ):
 				[ 'Length', 'Width', 'Depth', 'Description' ] ).run( )
 			app.selectbox( key='classification_target' ).set_value( 'Species' )
 			app.button( key='classification_create_dataset' ).click( ).run( )
-			df_expected_input = app.session_state[ 'df_working' ].copy( )
 			for method, columns, title in (
 					('count_vectorizer', [ 'Description' ], 'Count Vectorizer'),
 					('variance_threshold', [ 'Length', 'Width' ], 'Variance Threshold'),
@@ -50,15 +49,12 @@ class ApplicationRuntime( unittest.TestCase ):
 				self.assertFalse( app.exception, str( app.exception ) )
 				self.assertEqual( len( app.get( 'plotly_chart' ) ), 2 )
 				nodes = list( app.main )
-				input_position, input_editor = next( (index, node) for index, node in enumerate( nodes )
-					if node.type == 'dataframe' and node.proto.id.endswith( '-classification_processed_data' ) )
-				self.assertLess( input_position, next( index for index, node in enumerate( nodes )
-					if node.type == 'markdown' and node.value == '##### Feature Engineering' ) )
-				pd.testing.assert_frame_equal( input_editor.value, df_expected_input )
-				df_expected_input = app.session_state[ 'df_processed' ].copy( )
 				editor_position, editor = next( (index, node) for index, node in enumerate( nodes )
 					if node.type == 'dataframe' and node.proto.id.endswith(
 						'-classification_feature_engineered_data' ) )
+				self.assertGreater( editor_position, next( index for index, node in enumerate( nodes )
+					if node.type == 'button' and node.key == 'classification_tsne_reset' ) )
+				self.assertIn( '##### Feature-Engineered Data', [ item.value for item in app.markdown ] )
 				self.assertLess( editor_position,
 					next( index for index, node in enumerate( nodes ) if node.type == 'plotly_chart' ) )
 				pd.testing.assert_frame_equal( editor.value, app.session_state[ 'df_processed' ] )
@@ -86,7 +82,6 @@ class ApplicationRuntime( unittest.TestCase ):
 			app.button( key='classification_create_dataset' ).click( ).run( )
 			self.assertFalse( app.get( 'plotly_chart' ) )
 			self.assertTrue( app.session_state[ 'df_processed' ].empty )
-			self.assertNotIn( 'classification_feature_engineering_input', app.session_state )
 			self.assertFalse( any( editor.proto.id.endswith( '-classification_feature_engineered_data' )
 				for editor in app.dataframe ) )
 			self.assertEqual( app.session_state[ 'active_features' ],
@@ -153,7 +148,7 @@ class ApplicationRuntime( unittest.TestCase ):
 			app.button( key=f'{prefix}_create_dataset' ).click( ).run( )
 			self.assertFalse( app.exception, str( app.exception ) )
 			processing_sections = ( '##### Data Processing',
-				'##### Feature Engineering Input' if prefix == 'classification' else '##### Processed Data',
+				'##### Processed Data',
 				'##### Feature Engineering' if prefix == 'classification' else '##### Dimensionality Reduction' )
 			self.assertEqual( [ item.value for item in app.markdown if item.value in
 				processing_sections ], list( processing_sections ) )
@@ -187,8 +182,6 @@ class ApplicationRuntime( unittest.TestCase ):
 						scatter, _ = app.session_state[ 'classification_feature_charts' ][ 0 ]
 						self.assertEqual( { trace.name for trace in scatter.data }, { 'A', 'B' } )
 						self.assertEqual( len( { trace.marker.symbol for trace in scatter.data } ), 2 )
-						pd.testing.assert_frame_equal(
-							app.session_state[ 'classification_feature_engineering_input' ], df_working )
 					df_result = app.session_state[ 'df_processed' ]
 					coordinates = [ f'{method}_1', f'{method}_2' ]
 					self.assertEqual( list( df_result.columns ), [ 'Unselected', target ] + coordinates )
