@@ -5610,7 +5610,10 @@ elif mode == 'Classification Models':
 				df_processed = None
 				st.success( 'Reset to Original' )
 				st.rerun( )
-		
+
+		# -----------------------------------------------------------------
+		# Working Data
+		# -----------------------------------------------------------------
 		blue_divider( )
 		if df_working is None:
 			st.stop( )
@@ -7384,6 +7387,7 @@ elif mode == 'Classification Models':
 					key='classification_embeddings' ):
 				for label, method in ( ('Locally Linear Embedding', 'lle'), ('Isomap', 'isomap'),
 						('Laplacian Eigenmaps', 'laplacian'), ('t-SNE', 'tsne') ):
+					
 					with st.expander( label, expanded=False ):
 						key = f'classification_{method}'
 						options = [ column for column in get_classification_columns( numeric_only=True )
