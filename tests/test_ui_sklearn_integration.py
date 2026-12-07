@@ -32,7 +32,7 @@ class UIIntegrationContracts( unittest.TestCase ):
 			( RFE( k_features=2, estimator=DecisionTreeClassifier( random_state=42 ) ), y_class ),
 			( RFE( k_features=2, estimator=DecisionTreeRegressor( random_state=42 ) ), y_regression ) ]
 		for selector, y in selectors:
-			selector.train( X, y )
+			selector.fit( X, y )
 			self.assertEqual( selector.transform( X ).shape, ( 60, 2 ) )
 
 	def test_ensembles( self ) -> None:
@@ -44,15 +44,15 @@ class UIIntegrationContracts( unittest.TestCase ):
 		models = [ VotingModel( estimators=estimators, vote='soft' ),
 			StackingModel( est=estimators, final=LogisticRegression( max_iter=1000 ) ) ]
 		for model in models:
-			model.train( X, y )
-			self.assertEqual( len( model.project( X ) ), len( y ) )
+			model.fit( X, y )
+			self.assertEqual( len( model.predict( X ) ), len( y ) )
 
 	def test_birch_evaluation( self ) -> None:
 		"""Verify evaluation does not fit again in either label mode."""
 		X = np.array( [ [ 0.0 ], [ 0.1 ], [ 10.0 ], [ 10.1 ] ] )
 		for compute_labels in [ True, False ]:
 			model = Birch( n_clusters=2, compute_labels=compute_labels )
-			model.train( X )
+			model.fit( X )
 			with patch.object( model.model, 'fit', side_effect=AssertionError( 'Unexpected refit' ) ):
 				with patch.object( model.model, 'fit_predict', side_effect=AssertionError( 'Unexpected refit' ) ):
 					self.assertEqual( int( model.score( X )[ 'Clusters' ].iloc[ 0 ] ), 2 )
@@ -75,7 +75,7 @@ class UIIntegrationContracts( unittest.TestCase ):
 			l1_ratio=0.35, iters=2000 )
 		self.assertIsInstance( model.model, OneVsRestClassifier )
 		self.assertEqual( model.model.estimator.l1_ratio, 0.35 )
-		model.train( X, y )
+		model.fit( X, y )
 		self.assertEqual( model.weights.shape, ( 3, 4 ) )
 		self.assertEqual( model.predict_probability( X ).shape, ( 90, 3 ) )
 
@@ -84,7 +84,7 @@ class UIIntegrationContracts( unittest.TestCase ):
 		X = np.random.default_rng( 42 ).normal( size=( 60, 3 ) )
 		expected = LocalOutlierFactor( n_neighbors=10, contamination='auto' ).fit_predict( X )
 		model = OutlierFactor( n_neighbors=10, contamination='auto', novelty=False )
-		model.train( X )
+		model.fit( X )
 		np.testing.assert_array_equal( model.prediction, expected )
 
 	def test_cca_control_contract( self ) -> None:
