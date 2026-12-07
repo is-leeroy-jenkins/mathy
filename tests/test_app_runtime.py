@@ -38,6 +38,7 @@ class ApplicationRuntime( unittest.TestCase ):
 				[ 'Length', 'Width', 'Depth', 'Description' ] ).run( )
 			app.selectbox( key='classification_target' ).set_value( 'Species' )
 			app.button( key='classification_create_dataset' ).click( ).run( )
+			self.assertNotIn( '##### Processed Data', [ item.value for item in app.markdown ] )
 			for method, columns, title in (
 					('count_vectorizer', [ 'Description' ], 'Count Vectorizer'),
 					('variance_threshold', [ 'Length', 'Width' ], 'Variance Threshold'),
@@ -47,6 +48,7 @@ class ApplicationRuntime( unittest.TestCase ):
 					app.number_input( key='classification_pca_components' ).set_value( 1 )
 				app.button( key=f'classification_{method}_apply' ).click( ).run( )
 				self.assertFalse( app.exception, str( app.exception ) )
+				self.assertNotIn( '##### Processed Data', [ item.value for item in app.markdown ] )
 				self.assertEqual( len( app.get( 'plotly_chart' ) ), 2 )
 				nodes = list( app.main )
 				editor_position, editor = next( (index, node) for index, node in enumerate( nodes )
@@ -75,12 +77,24 @@ class ApplicationRuntime( unittest.TestCase ):
 			app.button( key='classification_standard_scaler_apply' ).click( ).run( )
 			self.assertFalse( app.exception, str( app.exception ) )
 			self.assertFalse( app.get( 'plotly_chart' ) )
+			processed_editor = next( editor for editor in app.dataframe
+				if editor.proto.id.endswith( '-classification_processed_data' ) )
+			df_processed_preview = processed_editor.value
+			self.assertIn( 'Description', df_processed_preview )
+			self.assertFalse( df_processed_preview[ 'Depth' ].equals(
+				app.session_state[ 'df_working' ][ 'Depth' ] ) )
 			app.multiselect( key='classification_pca_cols' ).set_value( [ 'Depth' ] )
 			app.number_input( key='classification_pca_components' ).set_value( 1 )
 			app.button( key='classification_pca_apply' ).click( ).run( )
 			self.assertEqual( len( app.get( 'plotly_chart' ) ), 2 )
+			processed_editor = next( editor for editor in app.dataframe
+				if editor.proto.id.endswith( '-classification_processed_data' ) )
+			pd.testing.assert_frame_equal( processed_editor.value, df_processed_preview )
+			self.assertNotEqual( list( df_processed_preview.columns ),
+				list( app.session_state[ 'df_processed' ].columns ) )
 			app.button( key='classification_create_dataset' ).click( ).run( )
 			self.assertFalse( app.get( 'plotly_chart' ) )
+			self.assertNotIn( '##### Processed Data', [ item.value for item in app.markdown ] )
 			self.assertTrue( app.session_state[ 'df_processed' ].empty )
 			self.assertFalse( any( editor.proto.id.endswith( '-classification_feature_engineered_data' )
 				for editor in app.dataframe ) )
@@ -147,11 +161,12 @@ class ApplicationRuntime( unittest.TestCase ):
 
 			app.button( key=f'{prefix}_create_dataset' ).click( ).run( )
 			self.assertFalse( app.exception, str( app.exception ) )
-			processing_sections = ( '##### Data Processing',
-				'##### Processed Data',
-				'##### Feature Engineering' if prefix == 'classification' else '##### Dimensionality Reduction' )
+			processing_sections = [ '##### Data Processing', '##### Processed Data',
+				'##### Feature Engineering' if prefix == 'classification' else '##### Dimensionality Reduction' ]
+			expected_sections = processing_sections if prefix != 'classification' else [
+				'##### Data Processing', '##### Feature Engineering' ]
 			self.assertEqual( [ item.value for item in app.markdown if item.value in
-				processing_sections ], list( processing_sections ) )
+				processing_sections ], expected_sections )
 			labels = [ block.label for block in [ *app.expander, *app.get( 'status' ) ] ]
 			for label in (
 					'Non-Linear Embedding', 'Locally Linear Embedding', 'Isomap',
