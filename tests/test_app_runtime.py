@@ -25,7 +25,7 @@ class ApplicationRuntime( unittest.TestCase ):
 		self.check_nonlinear_embeddings( 'Classification Models', 'classification', 'Species' )
 
 	def test_classification_feature_engineering_charts( self ) -> None:
-		"""Verify chart replacement, one-component projection, and invalidation."""
+		"""Verify the engineered editor, charts, and working dataset transitions."""
 		path = Path( __file__ ).resolve( ).parents[ 1 ] / 'app.py'
 		X, _ = make_s_curve( 40, random_state=42 )
 		df_source = pd.DataFrame( X, columns=[ 'Length', 'Width', 'Depth' ] )
@@ -48,6 +48,13 @@ class ApplicationRuntime( unittest.TestCase ):
 				app.button( key=f'classification_{method}_apply' ).click( ).run( )
 				self.assertFalse( app.exception, str( app.exception ) )
 				self.assertEqual( len( app.get( 'plotly_chart' ) ), 2 )
+				nodes = list( app.main )
+				editor_position, editor = next( (index, node) for index, node in enumerate( nodes )
+					if node.type == 'dataframe' and node.proto.id.endswith(
+						'-classification_feature_engineered_data' ) )
+				self.assertLess( editor_position,
+					next( index for index, node in enumerate( nodes ) if node.type == 'plotly_chart' ) )
+				pd.testing.assert_frame_equal( editor.value, app.session_state[ 'df_processed' ] )
 				charts = app.session_state[ 'classification_feature_charts' ]
 				self.assertTrue( all( heading.startswith( title ) for _, heading in charts ) )
 			self.assertEqual( charts[ 0 ][ 0 ].data[ 0 ].type, 'histogram' )
@@ -70,6 +77,24 @@ class ApplicationRuntime( unittest.TestCase ):
 			self.assertEqual( len( app.get( 'plotly_chart' ) ), 2 )
 			app.button( key='classification_create_dataset' ).click( ).run( )
 			self.assertFalse( app.get( 'plotly_chart' ) )
+			self.assertTrue( app.session_state[ 'df_processed' ].empty )
+			self.assertFalse( any( editor.proto.id.endswith( '-classification_feature_engineered_data' )
+				for editor in app.dataframe ) )
+			self.assertEqual( app.session_state[ 'active_features' ],
+				[ 'Length', 'Width', 'Depth', 'Description' ] )
+
+			app.multiselect( key='classification_pca_cols' ).set_value( [ 'Length', 'Width', 'Depth' ] )
+			app.number_input( key='classification_pca_components' ).set_value( 1 )
+			app.button( key='classification_pca_apply' ).click( ).run( )
+			self.assertEqual( app.session_state[ 'active_features' ], [ 'pca_1', 'Description' ] )
+			app.button( key='classification_pca_reset' ).click( ).run( )
+			self.assertFalse( app.exception, str( app.exception ) )
+			self.assertFalse( app.get( 'plotly_chart' ) )
+			self.assertEqual( app.session_state[ 'active_features' ],
+				[ 'Length', 'Width', 'Depth', 'Description' ] )
+			self.assertEqual( app.session_state[ 'active_targets' ], [ 'Species' ] )
+			pd.testing.assert_frame_equal( app.session_state[ 'df_features' ],
+				app.session_state[ 'df_working' ][ app.session_state[ 'active_features' ] ] )
 
 	def test_regression_nonlinear_embeddings( self ) -> None:
 		"""Verify embedding controls update and reset regression inputs."""
