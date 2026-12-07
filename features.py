@@ -58,7 +58,10 @@ from sklearn.metrics import accuracy_score
 from sklearn.model_selection import train_test_split as split
 from sklearn.tree import DecisionTreeClassifier
 
-from boogr import Error, Logger
+if __package__:
+	from .boogr import Error, Logger
+else:
+	from boogr import Error, Logger
 
 def throw_if( name: str, value: object ) -> None:
 	"""Validate a required clustering argument.

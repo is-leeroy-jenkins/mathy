@@ -44,7 +44,10 @@
 ******************************************************************************************
 """
 from __future__ import annotations
-from boogr import Error, Logger
+if __package__:
+	from .boogr import Error, Logger
+else:
+	from boogr import Error, Logger
 from typing import Optional, Dict, Generator, Tuple
 import numpy as np
 import statsmodels.tsa.statespace.sarimax as st

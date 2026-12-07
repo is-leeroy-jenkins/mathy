@@ -50,10 +50,16 @@ import pandas as pd
 import seaborn as sns
 from sklearn.compose import ColumnTransformer
 from sklearn.model_selection import train_test_split as split
-from scalers import Scaler, NormalScaler, StandardScaler, MinMaxScaler
+if __package__:
+	from .scalers import Scaler, NormalScaler, StandardScaler, MinMaxScaler
+else:
+	from scalers import Scaler, NormalScaler, StandardScaler, MinMaxScaler
 import scipy.stats as stats
 from typing import Dict, Optional, List, Any
-from boogr import Error, Logger
+if __package__:
+	from .boogr import Error, Logger
+else:
+	from boogr import Error, Logger
 from.encoders import Encoder, LabelEncoder, TargetEncoder, OrdinalEncoder, OneHotEncoder
 
 def throw_if( name: str, value: object ) -> None:
