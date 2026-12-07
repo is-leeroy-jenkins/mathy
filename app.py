@@ -568,7 +568,8 @@ def reset_classification_mode_state( ) -> None:
 		'df_predictions', 'df_classification', 'df_classification_scores', 'df_features',
 		'df_targets', 'features', 'targets', 'selected_all', 'active_features', 'active_targets',
 		'X_data', 'X_train', 'X_test', 'y_train', 'y_test', 'y_series', 'y_prediction', 'model',
-		'elapsed_seconds', 'target_count', 'classification_feature_charts' ]
+		'elapsed_seconds', 'target_count', 'classification_feature_charts',
+		'classification_embedding_baseline', 'classification_processing_source_signature' ]
 	
 	clear_keys( classification_keys )
 	st.session_state[ 'df_working' ] = pd.DataFrame( )
@@ -5820,6 +5821,50 @@ elif mode == 'Classification Models':
 				targets = None
 				st.info( 'At least one column must remain available as the classification target.' )
 		
+		def clear_classification_processed_state( restore_working_selection: bool=True ) -> None:
+			"""Clear classification preprocessing outputs.
+
+			Purpose:
+			    Resets processed dataframes, active column selections, model inputs, train-test
+			    partitions, predictions, model references, scores, and elapsed-time values without
+			    modifying the classification working dataframe.
+
+			Args:
+			    restore_working_selection (bool): Restore the predictor and target selections
+			        saved when the working dataset was created.
+
+			Returns:
+			    None: This function resets classification preprocessing values in Streamlit session
+			    state.
+			"""
+			st.session_state.pop( 'classification_feature_charts', None )
+			st.session_state[ 'df_processed' ] = pd.DataFrame( )
+			st.session_state[ 'df_features' ] = pd.DataFrame( )
+			st.session_state[ 'df_targets' ] = pd.DataFrame( )
+			st.session_state[ 'active_features' ] = [ ]
+			st.session_state[ 'active_targets' ] = [ ]
+			st.session_state[ 'df_model' ] = pd.DataFrame( )
+			st.session_state[ 'df_scores' ] = pd.DataFrame( )
+			st.session_state[ 'df_predictions' ] = pd.DataFrame( )
+			st.session_state[ 'X_data' ]=None
+			st.session_state[ 'X_train' ]=None
+			st.session_state[ 'X_test' ]=None
+			st.session_state[ 'y_train' ]=None
+			st.session_state[ 'y_test' ]=None
+			st.session_state[ 'y_series' ]=None
+			st.session_state[ 'y_prediction' ]=None
+			st.session_state[ 'model' ]=None
+			st.session_state[ 'elapsed_seconds' ] = 0.0
+
+			if restore_working_selection:
+				df_baseline = st.session_state[ 'df_working' ]
+				baseline = st.session_state.get( 'classification_embedding_baseline' )
+				if baseline is not None and baseline[ 0 ].equals( df_baseline ):
+					_, working_features, working_targets = baseline
+					st.session_state[ 'features' ] = working_features.copy( )
+					st.session_state[ 'targets' ] = working_targets.copy( )
+					commit_frame( df_baseline )
+
 		# Create Button
 		sel_b1, sel_b2 = st.columns( [ 0.5, 0.5 ] )
 		with sel_b1:
@@ -5834,12 +5879,12 @@ elif mode == 'Classification Models':
 				else:
 					df_working = df_original.copy( )
 				
+				clear_classification_processed_state( restore_working_selection=False )
 				st.session_state[ 'features' ] = features.copy( )
 				st.session_state[ 'targets' ] = [ targets ] if targets else [ ]
 				st.session_state[ 'classification_embedding_baseline' ] = (
 					df_working.copy( ), features.copy( ), st.session_state[ 'targets' ].copy( ) )
 				st.session_state[ 'df_working' ] = df_working.copy( )
-				st.session_state.pop( 'classification_feature_charts', None )
 				commit_frame( df_working )
 				st.success( 'Working Dataset Created!' )
 		
@@ -5847,12 +5892,7 @@ elif mode == 'Classification Models':
 		with sel_b2:
 			if st.button( 'Reset Working Dataset', icon='🔁', key='classification_reset_to_original',
 					use_container_width=True ):
-				st.session_state.pop( 'classification_feature_charts', None )
-				st.session_state[ 'features' ] = [ ]
-				st.session_state[ 'targets' ] = [ ]
-				st.session_state[ 'df_working' ] = pd.DataFrame( )
-				df_working = None
-				df_processed = None
+				reset_classification_mode_state( )
 				st.success( 'Reset to Original' )
 				st.rerun( )
 		
@@ -5904,37 +5944,6 @@ elif mode == 'Classification Models':
 			index_sample = tuple( str( value ) for value in df_frame.index[ :10 ].tolist( ) )
 			return (tuple( df_frame.columns.tolist( ) ), int( len( df_frame ) ), index_sample)
 		
-		def clear_classification_processed_state( ) -> None:
-			"""Clear classification preprocessing outputs.
-
-			Purpose:
-			    Resets processed dataframes, active column selections, model inputs, train-test
-			    partitions, predictions, model references, scores, and elapsed-time values without
-			    modifying the classification working dataframe.
-
-			Returns:
-			    None: This function resets classification preprocessing values in Streamlit session
-			    state.
-			"""
-			st.session_state.pop( 'classification_feature_charts', None )
-			st.session_state[ 'df_processed' ] = pd.DataFrame( )
-			st.session_state[ 'df_features' ] = pd.DataFrame( )
-			st.session_state[ 'df_targets' ] = pd.DataFrame( )
-			st.session_state[ 'active_features' ] = [ ]
-			st.session_state[ 'active_targets' ] = [ ]
-			st.session_state[ 'df_model' ] = pd.DataFrame( )
-			st.session_state[ 'df_scores' ] = pd.DataFrame( )
-			st.session_state[ 'df_predictions' ] = pd.DataFrame( )
-			st.session_state[ 'X_data' ]=None
-			st.session_state[ 'X_train' ]=None
-			st.session_state[ 'X_test' ]=None
-			st.session_state[ 'y_train' ]=None
-			st.session_state[ 'y_test' ]=None
-			st.session_state[ 'y_series' ]=None
-			st.session_state[ 'y_prediction' ]=None
-			st.session_state[ 'model' ]=None
-			st.session_state[ 'elapsed_seconds' ] = 0.0
-			
 		def get_classification_pipeline_frame( ) -> pd.DataFrame:
 			"""Return the active classification preprocessing dataframe.
 
@@ -6167,7 +6176,7 @@ elif mode == 'Classification Models':
 			None )
 		
 		if prior_signature is not None and prior_signature != source_signature:
-			clear_classification_processed_state( )
+			clear_classification_processed_state( restore_working_selection=False )
 		
 		st.session_state[ 'classification_processing_source_signature' ] = source_signature
 		process_c1, process_c2 = st.columns( [ 0.50, 0.50 ], border=True )
@@ -7661,16 +7670,18 @@ elif mode == 'Classification Models':
 							st.rerun( )
 
 			render_nonlinear_embeddings( 'classification', df_working,
-				get_classification_pipeline_frame( ), clear_classification_processed_state,
+				get_classification_pipeline_frame( ),
+				lambda: clear_classification_processed_state( restore_working_selection=False ),
 				commit_classification_processed_frame,
 				lambda label, df_input, df_output: record_classification_feature_charts( label,
 					'embedding', list( df_input.columns ), df_output, df_reference=df_input ) )
 
 		st.divider( )
-		st.caption( 'Feature-Engineered data goes here' )
-		
 		charts = st.session_state.get( 'classification_feature_charts' )
 		if charts:
+			st.markdown( '##### Feature-Engineered Data' )
+			render_data_editor( st.session_state[ 'df_processed' ],
+				key='classification_feature_engineered_data', disabled=True )
 			for index, (container, (figure, title)) in enumerate( zip(
 					st.columns( [ 0.50, 0.50 ], border=True ), charts ) ):
 				with container:
