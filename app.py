@@ -1135,6 +1135,149 @@ def replace_columns( df_frame: pd.DataFrame, column_names: list[ str ], result: 
 	df_updated = pd.concat( [ df_updated, df_result ], axis=1 )
 	return df_updated
 
+def clear_clustering_results( ) -> None:
+	"""Clear fitted clustering results and their plot selections.
+
+	Purpose:
+	    Discards clustering outputs and result signatures when the predictor frame changes.
+
+	Returns:
+	    None: Removes the cached values from Streamlit session state.
+	"""
+	clear_keys( [ key for key in st.session_state if key.startswith( 'df_cluster_' )
+		or (key.startswith( 'cluster_' ) and key.endswith( ( '_signature', '_plot_features' ) ))
+		or key == 'df_cluster' ] )
+
+
+def render_nonlinear_embeddings( prefix: str, df_working: pd.DataFrame, df_processed: Optional[ pd.DataFrame ], clear_results: Optional[ Callable[ [ ], None ] ]=None, commit_processed: Optional[ Callable[ [ pd.DataFrame, pd.DataFrame, list[ str ], bool ], None ] ]=None ) -> None:
+	"""Render the four non-linear embedding controls for a model mode.
+
+	Purpose:
+	    Fits embeddings on selected numeric predictors and commits the resulting
+	    coordinates using the active mode's processed-data workflow.
+
+	Args:
+	    prefix (str): Widget key namespace for the active model mode.
+	    df_working (pd.DataFrame): Working dataset restored by Reset.
+	    df_processed (Optional[pd.DataFrame]): Current processed predictors and targets.
+	    clear_results (Optional[Callable]): Callback that invalidates model results.
+	    commit_processed (Optional[Callable]): Mode-specific processed-frame commit.
+	"""
+	throw_if( 'prefix', prefix )
+	df_input = df_processed if has_loaded_dataset( df_processed ) else df_working
+	targets = st.session_state.get( 'targets', [ ] )
+	features = get_feature_columns( df_input )
+	if prefix == 'cluster' and not features:
+		features = [ column for column in df_input.columns if
+			pd.api.types.is_numeric_dtype( df_input[ column ] ) ]
+
+	options = [ column for column in features if column not in targets
+		and pd.api.types.is_numeric_dtype( df_input[ column ] ) ]
+	with st.expander( label='Non-Linear Embedding', icon='🎚️', key=f'{prefix}_embeddings' ):
+		for label, method in ( ('Locally Linear Embedding', 'lle'), ('Isomap', 'isomap'),
+				('Laplacian Eigenmaps', 'laplacian'), ('t-SNE', 'tsne') ):
+			with st.expander( label, expanded=False ):
+				key = f'{prefix}_{method}'
+				columns_key = f'{key}_cols'
+				if columns_key in st.session_state:
+					selection = st.session_state[ columns_key ]
+					st.session_state[ columns_key ] = [ column for column in selection if
+						column in options ]
+
+				select_cols = st.multiselect( 'Columns', options=options, key=columns_key )
+				components = st.number_input( 'Components', min_value=1,
+					max_value=3 if method == 'tsne' else None, value=2, step=1,
+					key=f'{key}_components' )
+				if method == 'tsne':
+					perplexity = st.number_input( 'Perplexity', min_value=0.01, value=30.0,
+						key=f'{key}_perplexity' )
+					iterations = st.number_input( 'Max Iterations', min_value=250, value=1000,
+						step=50, key=f'{key}_iterations' )
+				else:
+					neighbors = st.number_input( 'Neighbors', min_value=1, value=5, step=1,
+						key=f'{key}_neighbors' )
+
+				apply_col, reset_col = st.columns( 2 )
+				with apply_col:
+					if st.button( 'Apply', icon='✔️', key=f'{key}_apply', use_container_width=True ):
+						if not select_cols:
+							st.warning( f'Select at least one numeric predictor for {label}.' )
+						else:
+							try:
+								sample_count = len( df_input )
+								if method == 'tsne':
+									if perplexity >= sample_count:
+										raise ValueError( 'Perplexity must be smaller than the number of samples.' )
+									if components > min( sample_count, len( select_cols ) ):
+										raise ValueError( 'Components cannot exceed the number of samples or selected columns.' )
+								else:
+									if neighbors >= sample_count:
+										raise ValueError( 'Neighbors must be smaller than the number of samples.' )
+									if components >= sample_count - ( 1 if method == 'laplacian' else 0 ):
+										raise ValueError( 'Too many components for the number of samples.' )
+									if method == 'lle' and components > len( select_cols ):
+										raise ValueError( 'Components cannot exceed the number of selected columns.' )
+
+								if method == 'lle':
+									selector = LinearEmbedding( num=components, neighbors=neighbors )
+								elif method == 'isomap':
+									selector = IsomapEmbedding( num=components, neighbors=neighbors )
+								elif method == 'laplacian':
+									selector = LaplacianEigenmap( num=components, neighbors=neighbors )
+								else:
+									selector = StochasticNeighborEmbedding( num=components,
+										perplexity=perplexity, iters=iterations )
+
+								X_input = df_input[ select_cols ].to_numpy( dtype=float )
+								if not np.isfinite( X_input ).all( ):
+									raise ValueError( 'Impute missing or infinite predictor values first.' )
+
+								result = selector.fit_transform( X_input )
+								coordinate_prefix = method
+								while any( f'{coordinate_prefix}_{i + 1}' in df_input.columns
+										for i in range( components ) ):
+									coordinate_prefix += '_embedding'
+								df_embedding = normalize_result_frame( result, df_input.index,
+									coordinate_prefix, None )
+								df_output = pd.concat( [ df_input.drop( columns=select_cols ), df_embedding ],
+									axis=1, verify_integrity=True )
+							except ( Error, ValueError, np.linalg.LinAlgError ) as ex:
+								st.error( f'{label} failed: {ex}' )
+							else:
+								if clear_results is not None:
+									clear_results( )
+								if commit_processed is not None:
+									commit_processed( df_input, df_output, select_cols, False )
+								else:
+									st.session_state[ 'features' ] = [ column for column in features if
+										column not in select_cols and column not in targets
+									] + df_embedding.columns.tolist( )
+									st.session_state[ 'df_processed' ] = df_output
+									commit_frame( df_output )
+								st.success( f'{label} applied.' )
+								st.rerun( )
+
+				with reset_col:
+					if st.button( 'Reset', icon='🔁', key=f'{key}_reset', use_container_width=True ):
+						if clear_results is not None:
+							clear_results( )
+						baseline = st.session_state.get( f'{prefix}_embedding_baseline' )
+						if baseline is not None and baseline[ 0 ].equals( df_working ):
+							_, working_features, working_targets = baseline
+						else:
+							working_targets = get_target_columns( df_working )
+							working_features = [ column for column in df_working.columns if
+								column not in working_targets and (prefix != 'cluster' or
+								pd.api.types.is_numeric_dtype( df_working[ column ] )) ]
+
+						st.session_state[ 'features' ] = working_features.copy( )
+						st.session_state[ 'targets' ] = working_targets.copy( )
+						st.session_state[ 'df_processed' ] = df_working.copy( )
+						commit_frame( df_working )
+						st.success( 'Reset to Working.' )
+						st.rerun( )
+
+
 def apply_text_vectorizer( df_frame: pd.DataFrame, column_names: list[ str ], vectorizer: object,
 	prefix: str ) -> pd.DataFrame:
 	"""Apply a text vectorizer to selected dataframe columns.
@@ -5595,6 +5738,8 @@ elif mode == 'Classification Models':
 				
 				st.session_state[ 'features' ] = features.copy( )
 				st.session_state[ 'targets' ] = [ targets ] if targets else [ ]
+				st.session_state[ 'classification_embedding_baseline' ] = (
+					df_working.copy( ), features.copy( ), st.session_state[ 'targets' ].copy( ) )
 				st.session_state[ 'df_working' ] = df_working.copy( )
 				commit_frame( df_working )
 				st.success( 'Working Dataset Created!' )
@@ -7380,64 +7525,9 @@ elif mode == 'Classification Models':
 							st.success( 'Processed data cleared.' )
 							st.rerun( )
 
-			with st.expander( label='Non-Linear Embedding', icon='🎚️',
-					key='classification_embeddings' ):
-				for label, method in ( ('Locally Linear Embedding', 'lle'), ('Isomap', 'isomap'),
-						('Laplacian Eigenmaps', 'laplacian'), ('t-SNE', 'tsne') ):
-					with st.expander( label, expanded=False ):
-						key = f'classification_{method}'
-						options = [ column for column in get_classification_columns( numeric_only=True )
-							if column not in st.session_state.get( 'targets', [ ] ) ]
-						prune_classification_multiselect( f'{key}_cols', options )
-						select_cols = st.multiselect( 'Columns', options=options, key=f'{key}_cols' )
-						components = st.number_input( 'Components', min_value=1,
-							max_value=3 if method == 'tsne' else None, value=2, step=1,
-							key=f'{key}_components' )
-						if method == 'tsne':
-							perplexity = st.number_input( 'Perplexity', min_value=0.01, value=30.0,
-								key=f'{key}_perplexity' )
-							iterations = st.number_input( 'Max Iterations', min_value=250, value=1000,
-								step=50, key=f'{key}_iterations' )
-						else:
-							neighbors = st.number_input( 'Neighbors', min_value=1, value=5, step=1,
-								key=f'{key}_neighbors' )
-
-						apply_col, reset_col = st.columns( 2 )
-						with apply_col:
-							if st.button( 'Apply', icon='✔️', key=f'{key}_apply',
-									use_container_width=True ):
-								df_input = get_classification_pipeline_frame( )
-								select_cols = get_valid_classification_columns( select_cols, df_input )
-								if require_classification_columns( select_cols, label ):
-									try:
-										if method == 'lle':
-											selector = LinearEmbedding( num=components, neighbors=neighbors )
-										elif method == 'isomap':
-											selector = IsomapEmbedding( num=components, neighbors=neighbors )
-										elif method == 'laplacian':
-											selector = LaplacianEigenmap( num=components, neighbors=neighbors )
-										else:
-											selector = StochasticNeighborEmbedding( num=components,
-												perplexity=perplexity, iters=iterations )
-
-										X_input = get_numeric_classification_subset( df_input,
-											select_cols ).to_numpy( )
-										result = selector.fit_transform( X_input )
-										df_output = replace_columns( df_input, select_cols, result, method )
-										commit_classification_processed_frame( df_input, df_output,
-											select_cols, False )
-									except ( Error, ValueError, np.linalg.LinAlgError ) as ex:
-										st.error( f'{label} failed: {ex}' )
-									else:
-										st.success( f'{label} applied.' )
-										st.rerun( )
-
-						with reset_col:
-							if st.button( 'Reset', icon='🔁', key=f'{key}_reset',
-									use_container_width=True ):
-								clear_classification_processed_state( )
-								st.success( 'Processed data cleared.' )
-								st.rerun( )
+			render_nonlinear_embeddings( 'classification', df_working,
+				get_classification_pipeline_frame( ), clear_classification_processed_state,
+				commit_classification_processed_frame )
 
 		blue_divider( )
 		df_processed = st.session_state.get( 'df_processed', pd.DataFrame( ) )
@@ -10564,6 +10654,8 @@ elif mode == 'Regression Models':
 				st.session_state[ 'features' ] = features.copy( )
 				st.session_state[ 'targets' ] = [ target ]
 				st.session_state[ 'selected_all' ] = selected_all.copy( )
+				st.session_state[ 'regression_embedding_baseline' ] = (
+					df_working.copy( ), features.copy( ), st.session_state[ 'targets' ].copy( ) )
 				st.session_state[ 'df_working' ] = df_working.copy( )
 				st.session_state[ 'df_processed' ] = pd.DataFrame( )
 				st.session_state[ 'df_model' ] = pd.DataFrame( )
@@ -11432,6 +11524,10 @@ elif mode == 'Regression Models':
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 			
+		blue_divider( )
+		st.markdown( '##### Dimensionality Reduction' )
+		reduce_c1, reduce_c2 = st.columns( [ 0.50, 0.50 ], border=True )
+		with reduce_c1:
 			with st.expander( label='Feature Extration', icon='⛏️', key='regression_extractors' ):
 				with st.expander( 'TF-IDF Vectorizer', expanded=False ):
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
@@ -11980,6 +12076,10 @@ elif mode == 'Regression Models':
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 		
+		with reduce_c2:
+			render_nonlinear_embeddings( 'regression', df_working,
+				st.session_state.get( 'df_processed' ), clear_regression_results )
+
 		blue_divider( )
 		df_processed = st.session_state.get( 'df_processed', None )
 		if not has_loaded_dataset( df_processed ):
@@ -16115,6 +16215,8 @@ elif mode == 'Clustering Models':
 				df_processed = df_working.copy( )
 				st.session_state[ 'features' ] = features.copy( )
 				st.session_state[ 'targets' ] = targets.copy( )
+				st.session_state[ 'cluster_embedding_baseline' ] = (
+					df_working.copy( ), features.copy( ), st.session_state[ 'targets' ].copy( ) )
 				st.session_state[ 'df_working' ] = df_working.copy( )
 				st.session_state[ 'df_processed' ] = df_processed.copy( )
 				commit_frame( df_working )
@@ -16627,7 +16729,7 @@ elif mode == 'Clustering Models':
 		# Feature Engineering
 		# -----------------------------------------------------------------
 		blue_divider( )
-		st.markdown( '##### Feature Engineering' )
+		st.markdown( '##### Dimensionality Reduction' )
 		
 		feature_c1, feature_c2 = st.columns( [ 0.50, 0.50 ], border=True )
 		with feature_c1:
@@ -16861,90 +16963,6 @@ elif mode == 'Clustering Models':
 							commit_frame( df_processed )
 							st.success( 'Reset to Working.' )
 				
-				with st.expander( 'Canonical Correlation Analysis', expanded=False ):
-					X_cols = st.multiselect( 'Predictor Columns', options=numeric_columns,
-						key='cluster_cca_x_cols' )
-					
-					y_cols = st.multiselect( 'Target Columns', options=numeric_columns,
-						key='cluster_cca_y_cols' )
-					
-					n_components = st.number_input( 'Components', min_value=1, value=2, step=1,
-						key='cluster_cca_components' )
-					
-					scale = st.checkbox( 'Scale', value=True, key='cluster_cca_scale' )
-					
-					max_iter = st.number_input( 'Max Iterations', min_value=1, value=500, step=1,
-						key='cluster_cca_max_iter' )
-					
-					a1, a2 = st.columns( 2 )
-					with a1:
-						if st.button( label='Apply', icon='✔️', key='cluster_cca_apply',
-								use_container_width=True ):
-							if X_cols and y_cols:
-								df_processed = df_working.copy( )
-								if set( X_cols ).intersection( y_cols ):
-									st.warning( 'CCA predictor and target columns must be disjoint.' )
-									st.stop( )
-								if n_components > min( len( X_cols ), len( y_cols ) ):
-									st.warning( 'CCA components cannot exceed either input column count.' )
-									st.stop( )
-								selector = CCA( num=int( n_components ), scale=bool( scale ),
-									size=int( max_iter ) )
-								
-								result = selector.fit_transform(
-									df_processed[ X_cols ].to_numpy( ),
-									df_processed[ y_cols ].to_numpy( ) )
-								
-								df_processed = commit_cca_columns( df_processed, X_cols, y_cols, result )
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
-								st.success( 'CCA Applied.' )
-					
-					with a2:
-						if st.button( label='Reset', icon='🔁', key='cluster_cca_reset',
-								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
-							st.success( 'Reset to Working.' )
-				
-				with st.expander( 'Principle Component Analysis', expanded=False ):
-					select_cols = st.multiselect( 'Columns', options=numeric_columns,
-						key='cluster_pca_cols' )
-					
-					n_components = st.number_input( 'Components', min_value=1, value=2, step=1,
-						key='cluster_pca_components' )
-					
-					solver = st.selectbox( 'SVD Solver',
-						options=[ 'auto', 'full', 'randomized', 'covariance_eigh', 'arpack' ],
-						key='cluster_pca_solver' )
-					
-					a1, a2 = st.columns( 2 )
-					with a1:
-						if st.button( label='Apply', icon='✔️', key='cluster_pca_apply',
-								use_container_width=True ):
-							if select_cols:
-								df_processed = df_working.copy( )
-								selector = PCA( num=int( n_components ), solver=solver )
-								
-								result = selector.fit_transform(
-									df_processed[ select_cols ].to_numpy( ) )
-								
-								df_processed = replace_columns( df_processed, select_cols, result,
-									'pca' )
-								commit_frame( df_processed )
-								st.success( 'PCA applied.' )
-					
-					with a2:
-						if st.button( label='Reset', icon='🔁', key='cluster_pca_reset',
-								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
-							st.success( 'Reset to Working.' )
-				
 				with st.expander( 'Select-Best', expanded=False ):
 					X_cols = st.multiselect( 'Feature Columns', options=numeric_columns,
 						key='cluster_selectbest_x_cols' )
@@ -17131,39 +17149,7 @@ elif mode == 'Clustering Models':
 		with feature_c2:
 			
 			with st.expander( label='Linear Projection', icon='🎚️',
-					key='cluster_selectors' ):
-				
-				with st.expander( 'Variance Threshold', expanded=False ):
-					select_cols = st.multiselect( 'Columns', options=numeric_columns,
-						key='cluster_variance_threshold_cols' )
-					
-					threshold = st.number_input( 'Threshold', min_value=0.0, value=0.0, step=0.01,
-						key='cluster_variance_threshold_value' )
-					
-					a1, a2 = st.columns( 2 )
-					with a1:
-						if st.button( label='Apply', icon='✔️',
-								key='cluster_variance_threshold_apply', use_container_width=True ):
-							if select_cols:
-								df_processed = df_working.copy( )
-								selector = VarianceThreshold( thresh=float( threshold ) )
-								result = selector.fit_transform(
-									df_processed[ select_cols ].to_numpy( ) )
-								
-								df_processed = replace_columns( df_processed, select_cols, result,
-									'variance_threshold' )
-								
-								commit_frame( df_processed )
-								st.success( 'VarianceThreshold applied.' )
-					
-					with a2:
-						if st.button( label='Reset', icon='🔁',
-								key='cluster_variance_threshold_reset', use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
-							st.success( 'Reset to Working.' )
+					key='cluster_projectors' ):
 				
 				with st.expander( 'Canonical Correlation Analysis', expanded=False ):
 					X_cols = st.multiselect( 'Predictor Columns', options=numeric_columns,
@@ -17249,189 +17235,9 @@ elif mode == 'Clustering Models':
 							commit_frame( df_processed )
 							st.success( 'Reset to Working.' )
 				
-				with st.expander( 'Select-Best', expanded=False ):
-					X_cols = st.multiselect( 'Feature Columns', options=numeric_columns,
-						key='cluster_selectbest_x_cols' )
-					
-					target_col = st.selectbox( 'Target Column', options=categorical_columns,
-						key='cluster_selectbest_target_col' )
-					
-					score_name = st.selectbox( 'Score Function',
-						options=[ 'chi2', 'f_classif', 'f_regression', 'mutual_info_classif',
-							'mutual_info_regression' ], key='cluster_selectbest_score_name' )
-					
-					k_best = st.number_input( 'K', min_value=1, value=5, step=1,
-						key='cluster_selectbest_k' )
-					
-					a1, a2 = st.columns( 2 )
-					with a1:
-						if st.button( label='Apply', icon='✔️', key='cluster_selectbest_apply',
-								use_container_width=True ):
-							if X_cols and target_col:
-								df_processed = df_working.copy( )
-								selector = SelectBest(
-									score_func=score_function_from_name( score_name ),
-									num=int( k_best ) )
-								
-								X_input = df_processed[ X_cols ].apply( pd.to_numeric,
-									errors='coerce' ).fillna( 0.0 ).to_numpy( )
-								
-								y_input = df_processed[ target_col ].to_numpy( )
-								result = selector.fit_transform( X_input, y_input )
-								df_processed = replace_columns( df_processed, X_cols, result,
-									'select_best' )
-								commit_frame( df_processed )
-								st.success( 'Select Best Applied.' )
-					
-					with a2:
-						if st.button( label='Reset', icon='🔁', key='cluster_selectbest_reset',
-								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
-							st.success( 'Reset to Working.' )
-				
-				with st.expander( 'Select-Percent', expanded=False ):
-					X_cols = st.multiselect( 'Feature Columns', options=numeric_columns,
-						key='cluster_selectpercent_x_cols' )
-					
-					target_col = st.selectbox( 'Target Column', options=categorical_columns,
-						key='cluster_selectpercent_target_col' )
-					
-					score_name = st.selectbox( 'Score Function',
-						options=[ 'chi2', 'f_classif', 'f_regression', 'mutual_info_classif',
-							'mutual_info_regression' ], key='cluster_selectpercent_score_name' )
-					
-					percentile = st.slider( 'Percentile', min_value=1, max_value=100, value=10,
-						key='cluster_selectpercent_percentile' )
-					
-					a1, a2 = st.columns( 2 )
-					with a1:
-						if st.button( 'Apply SelectPercent', key='cluster_selectpercent_apply',
-								use_container_width=True ):
-							if X_cols and target_col:
-								df_processed = df_working.copy( )
-								selector = SelectPercent(
-									score_func=score_function_from_name( score_name ),
-									pct=int( percentile ) )
-								
-								X_input = df_processed[ X_cols ].apply( pd.to_numeric,
-									errors='coerce' ).fillna( 0.0 ).to_numpy( )
-								
-								y_input = df_processed[ target_col ].to_numpy( )
-								result = selector.fit_transform( X_input, y_input )
-								df_processed = replace_columns( df_processed, X_cols, result,
-									'select_percent' )
-								commit_frame( df_processed )
-								st.success( 'SelectPercent applied.' )
-					
-					with a2:
-						if st.button( label='Reset', icon='🔁', key='cluster_selectpercent_reset',
-								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
-							st.success( 'Reset to Working.' )
-				
-				with st.expander( 'Sequential Back Selection', expanded=False ):
-					X_cols = st.multiselect( 'Feature Columns', options=numeric_columns,
-						key='cluster_sbs_x_cols' )
-					
-					target_col = st.selectbox( 'Target Column', options=categorical_columns,
-						key='cluster_sbs_target_col' )
-					
-					k_features = st.number_input( 'Features To Retain', min_value=1, value=1,
-						step=1, key='cluster_sbs_k_features' )
-					
-					test_size = st.slider( 'Validation Split', min_value=0.10, max_value=0.50,
-						value=0.25, step=0.05, key='cluster_sbs_test_size' )
-					
-					random_state = st.number_input( 'Random State', min_value=0, value=1, step=1,
-						key='cluster_sbs_random_state' )
-					
-					a1, a2 = st.columns( 2 )
-					with a1:
-						if st.button( label='Apply', icon='✔️', key='cluster_sbs_apply',
-								use_container_width=True ):
-							if X_cols and target_col:
-								df_processed = df_working.copy( )
-								target_type = type_of_target( df_processed[ target_col ].to_numpy( ) )
-								if target_type not in { 'binary', 'multiclass', 'continuous' }:
-									st.warning( 'Select a binary, multiclass, or continuous target for SBS.' )
-									st.stop( )
-								classifier = KNeighborsRegressor( ) if target_type == 'continuous' else KNeighborsClassifier( )
-								scoring = r2_score if target_type == 'continuous' else accuracy_score
-								selector = SBS( classifier=classifier, scoring=scoring, k_features=int( k_features ),
-									test_size=float( test_size ), random_state=int( random_state ) )
-								
-								X_input = df_processed[ X_cols ].apply( pd.to_numeric,
-									errors='coerce' ).fillna( 0.0 ).to_numpy( )
-								
-								y_input = df_processed[ target_col ].to_numpy( )
-								selector.fit( X_input, y_input )
-								result = selector.transform( X_input )
-								df_processed = replace_columns( df_processed, X_cols, result, 'sbs' )
-								
-								commit_frame( df_processed )
-								st.success( 'SBS applied.' )
-					
-					with a2:
-						if st.button( label='Reset', icon='🔁', key='cluster_sbs_reset',
-								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
-							st.success( 'Reset to Working.' )
-				
-				with st.expander( 'Recursive Feature Elimination', expanded=False ):
-					X_cols = st.multiselect( 'Feature Columns', options=numeric_columns,
-						key='cluster_rfe_x_cols' )
-					
-					target_col = st.selectbox( 'Target Column', options=categorical_columns,
-						key='cluster_rfe_target_col' )
-					
-					k_features = st.number_input( 'Features To Retain', min_value=1, value=1,
-						step=1, key='cluster_rfe_k_features' )
-					
-					verbose = st.number_input( 'Verbose', min_value=0, value=0, step=1,
-						key='cluster_rfe_verbose' )
-					
-					a1, a2 = st.columns( 2 )
-					with a1:
-						if st.button( label='Apply', icon='✔️', key='cluster_rfe_apply',
-								use_container_width=True ):
-							if X_cols and target_col:
-								df_processed = df_working.copy( )
-								target_type = type_of_target( df_processed[ target_col ].to_numpy( ) )
-								if target_type not in { 'binary', 'multiclass', 'continuous' }:
-									st.warning( 'Select a binary, multiclass, or continuous target for RFE.' )
-									st.stop( )
-								estimator = DecisionTreeRegressor( random_state=42 ) if target_type == 'continuous' else DecisionTreeClassifier( random_state=42 )
-								selector = RFE( estimator=estimator, k_features=int( k_features ),
-									verbose=int( verbose ) )
-								X_input = df_processed[ X_cols ].apply( pd.to_numeric,
-									errors='coerce' ).fillna( 0.0 ).to_numpy( )
-								
-								y_input = df_processed[ target_col ].to_numpy( )
-								selector.fit( X_input, y_input )
-								result = selector.transform( X_input )
-								df_processed = replace_columns( df_processed, X_cols, result,
-									'rfe' )
-								commit_frame( df_processed )
-								st.success( 'RFE applied.' )
-					
-					with a2:
-						if st.button( label='Reset', icon='🔁', key='cluster_rfe_reset',
-								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
-							st.success( 'Reset to Working.' )
-		
+			render_nonlinear_embeddings( 'cluster', df_working, df_processed,
+				clear_clustering_results )
+
 		blue_divider( )
 		st.markdown( '##### Processed Data' )
 		st.caption(
