@@ -290,15 +290,7 @@
       <workItem from="1795693605869" duration="224000" />
       <workItem from="1795695706290" duration="7966000" />
       <workItem from="1796516500000" duration="3659000" />
-      <workItem from="1796566473987" duration="31546000" />
-    </task>
-    <task id="LOCAL-00203" summary="update">
-      <option name="closed" value="true" />
-      <created>1791549913573</created>
-      <option name="number" value="00203" />
-      <option name="presentableId" value="LOCAL-00203" />
-      <option name="project" value="LOCAL" />
-      <updated>1791549913574</updated>
+      <workItem from="1796566473987" duration="33192000" />
     </task>
     <task id="LOCAL-00204" summary="update">
       <option name="closed" value="true" />
@@ -684,7 +676,15 @@
       <option name="project" value="LOCAL" />
       <updated>1796602019042</updated>
     </task>
-    <option name="localTasksCounter" value="252" />
+    <task id="LOCAL-00252" summary="Merge branch 'main' of https://github.com/is-leeroy-jenkins/Mathy&#10;&#10;# Conflicts:&#10;#&#9;app.py">
+      <option name="closed" value="true" />
+      <created>1796604136766</created>
+      <option name="number" value="00252" />
+      <option name="presentableId" value="LOCAL-00252" />
+      <option name="project" value="LOCAL" />
+      <updated>1796604136766</updated>
+    </task>
+    <option name="localTasksCounter" value="253" />
     <servers />
   </component>
   <component name="TypeScriptGeneratedFilesManager">
@@ -703,6 +703,7 @@
   </component>
   <component name="VcsManagerConfiguration">
     <MESSAGE value="update" />
-    <option name="LAST_COMMIT_MESSAGE" value="update" />
+    <MESSAGE value="Merge branch 'main' of https://github.com/is-leeroy-jenkins/Mathy&#10;&#10;# Conflicts:&#10;#&#9;app.py" />
+    <option name="LAST_COMMIT_MESSAGE" value="Merge branch 'main' of https://github.com/is-leeroy-jenkins/Mathy&#10;&#10;# Conflicts:&#10;#&#9;app.py" />
   </component>
 </project>

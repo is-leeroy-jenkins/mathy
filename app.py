@@ -1149,7 +1149,9 @@ def clear_clustering_results( ) -> None:
 		or key == 'df_cluster' ] )
 
 
-def render_nonlinear_embeddings( prefix: str, df_working: pd.DataFrame, df_processed: Optional[ pd.DataFrame ], clear_results: Optional[ Callable[ [ ], None ] ]=None, commit_processed: Optional[ Callable[ [ pd.DataFrame, pd.DataFrame, list[ str ], bool ], None ] ]=None ) -> None:
+def render_nonlinear_embeddings( prefix: str, df_working: pd.DataFrame,
+	df_processed: Optional[ pd.DataFrame ], clear_results: Optional[ Callable[ [ ], None ] ]=None,
+	commit_processed: Optional[ Callable[ [ pd.DataFrame, pd.DataFrame, list[ str ], bool ], None ] ]=None ) -> None:
 	"""Render the four non-linear embedding controls for a model mode.
 
 	Purpose:
@@ -6922,10 +6924,10 @@ elif mode == 'Classification Models':
 		processed_data_container = st.container( )
 
 		# -----------------------------------------------------------------
-		# Dimensionality Reduction
+		# Feature Engineering
 		# -----------------------------------------------------------------
 		blue_divider( )
-		st.markdown( '##### Dimensionality Reduction' )
+		st.markdown( '##### Feature Engineering' )
 		reduciton_c1, reduciton_c2 = st.columns( [ 0.50, 0.50 ], border=True )
 		
 		with reduciton_c1:
