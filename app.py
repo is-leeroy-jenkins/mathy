@@ -7628,7 +7628,6 @@ elif mode == 'Classification Models':
 			
 			unique_count = int( y_num.nunique( ) )
 			unique_ratio = float( unique_count / max( 1, len( y_num ) ) )
-			
 			if unique_count > 20 and unique_ratio > 0.20:
 				st.warning( '⚠️ The processed target appears continuous. '
 				            'Use a label encoder/binarizer for classification targets, '
@@ -10478,7 +10477,6 @@ elif mode == 'Classification Models':
 		# ------------------------------------------------------------------
 		blue_divider( )
 		st.markdown( '##### Per-Class Accuracy', help=cfg.PERCLASS_ACCURACY )
-		
 		if has_visual_context:
 			try:
 				df_evaluation = pd.DataFrame( { 'Actual': y_test, 'Predicted': y_prediction } )
