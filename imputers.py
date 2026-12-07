@@ -46,7 +46,10 @@ from __future__ import annotations
 from typing import Optional, List
 import numpy as np
 import sklearn.impute as im
-from boogr import Error, Logger
+if __package__:
+	from .boogr import Error, Logger
+else:
+	from boogr import Error, Logger
 from sklearn.experimental import enable_iterative_imputer
 
 def throw_if( name: str, value: object ) -> None:
