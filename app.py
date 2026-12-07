@@ -5770,23 +5770,6 @@ elif mode == 'Classification Models':
 		blue_divider( )
 		st.markdown( '##### Data Processing' )
 		
-		def has_classification_frame( df_frame: object ) -> bool:
-			"""Determine whether an object contains usable classification data.
-
-			Purpose:
-			    Validates that the supplied object is a non-empty pandas dataframe containing at
-			    least one column before it is used by the classification preprocessing pipeline.
-
-			Args:
-			    df_frame (object): Candidate object evaluated as a classification dataframe.
-
-			Returns:
-			    bool: ``True`` when the object is a non-empty dataframe with at least one column;
-			    otherwise ``False``.
-			"""
-			return (isinstance( df_frame, pd.DataFrame ) and not df_frame.empty and len(
-				df_frame.columns ) > 0)
-				
 		def get_classification_source_signature( df_frame: pd.DataFrame ) -> tuple:
 			"""Create a signature for a classification working dataframe.
 
@@ -5845,7 +5828,7 @@ elif mode == 'Classification Models':
 			    pd.DataFrame: Active dataframe used as input to the next preprocessing operation.
 			"""
 			df_current = st.session_state.get( 'df_processed', pd.DataFrame( ) )
-			if has_classification_frame( df_current ):
+			if has_loaded_dataset( df_current ):
 				return df_current.copy( )
 			
 			return st.session_state[ 'df_working' ].copy( )
@@ -7531,7 +7514,7 @@ elif mode == 'Classification Models':
 
 		blue_divider( )
 		df_processed = st.session_state.get( 'df_processed', pd.DataFrame( ) )
-		if not has_classification_frame( df_processed ):
+		if not has_loaded_dataset( df_processed ):
 			df_processed = df_working.copy( )
 		
 		st.markdown( '##### Processed Data' )
