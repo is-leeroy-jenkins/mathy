@@ -7538,7 +7538,7 @@ elif mode == 'Classification Models':
 			df_processed = df_working.copy( )
 		
 		with processed_data_container:
-			blue_divider( )
+			st.divider( )
 			st.markdown( '##### Processed Data' )
 			st.caption(
 				f'Samples: {len( df_processed ):,} | Features: {len( df_processed.columns ):,}' )
@@ -7566,9 +7566,11 @@ elif mode == 'Classification Models':
 		if len( active_targets ) != 1:
 			st.warning( '⚠️ Classification models requires exactly one processed target column.' )
 			st.stop( )
+			
 		if set( active_features ).intersection( active_targets ):
 			st.warning( '⚠️ Classification predictors and targets must be disjoint.' )
 			st.stop( )
+			
 		if not is_unmodified_model_input( df_working, df_processed, active_features + active_targets ):
 			st.warning( 'Feature engineering was applied before the train/test split. '
 				'Performance scores may be optimistic and are not independent validation.' )
@@ -7577,7 +7579,6 @@ elif mode == 'Classification Models':
 				help='Enable only for exploratory analysis. A leakage-safe evaluation must fit '
 					'preprocessing exclusively on training data.' ):
 				st.stop( )
-
 		
 		target_name = active_targets[ 0 ]
 		df_model = df_processed[ active_features + [ target_name ] ].copy( )
