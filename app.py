@@ -569,7 +569,8 @@ def reset_classification_mode_state( ) -> None:
 		'df_targets', 'features', 'targets', 'selected_all', 'active_features', 'active_targets',
 		'X_data', 'X_train', 'X_test', 'y_train', 'y_test', 'y_series', 'y_prediction', 'model',
 		'elapsed_seconds', 'target_count', 'classification_feature_charts',
-		'classification_embedding_baseline', 'classification_processing_source_signature' ]
+		'classification_embedding_baseline', 'classification_processing_source_signature',
+		'classification_data_processing_result' ]
 	
 	clear_keys( classification_keys )
 	st.session_state[ 'df_working' ] = pd.DataFrame( )
@@ -1373,11 +1374,11 @@ def render_nonlinear_embeddings( prefix: str, df_working: pd.DataFrame,
 							except ( Error, ValueError, np.linalg.LinAlgError ) as ex:
 								st.error( f'{label} failed: {ex}' )
 							else:
-								if clear_results is not None:
-									clear_results( )
 								if commit_processed is not None:
 									commit_processed( df_input, df_output, select_cols, False )
 								else:
+									if clear_results is not None:
+										clear_results( )
 									st.session_state[ 'features' ] = [ column for column in features if
 										column not in select_cols and column not in targets
 									] + df_embedding.columns.tolist( )
@@ -5853,7 +5854,7 @@ elif mode == 'Classification Models':
 				targets = None
 				st.info( 'At least one column must remain available as the classification target.' )
 		
-		def clear_classification_processed_state( restore_working_selection: bool=True ) -> None:
+		def clear_classification_processed_state( restore_working_selection: bool=True, clear_data_processing: bool=True ) -> None:
 			"""Clear classification preprocessing outputs.
 
 			Purpose:
@@ -5864,11 +5865,14 @@ elif mode == 'Classification Models':
 			Args:
 			    restore_working_selection (bool): Restore the predictor and target selections
 			        saved when the working dataset was created.
+			    clear_data_processing (bool): Discard the Data Processing result on reset.
 
 			Returns:
 			    None: This function resets classification preprocessing values in Streamlit session
 			    state.
 			"""
+			if clear_data_processing:
+				st.session_state.pop( 'classification_data_processing_result', None )
 			st.session_state.pop( 'classification_feature_charts', None )
 			st.session_state[ 'df_processed' ] = pd.DataFrame( )
 			st.session_state[ 'df_features' ] = pd.DataFrame( )
@@ -5992,8 +5996,22 @@ elif mode == 'Classification Models':
 			
 			return st.session_state[ 'df_working' ].copy( )
 			
+		def get_classification_data_processing_frame( ) -> pd.DataFrame:
+			"""Copy the input for a Data Processing operation.
+
+			Purpose:
+			    Continues Data Processing from its latest result or the working dataset.
+
+			Returns:
+			    pd.DataFrame: Independent copy of the Data Processing input.
+			"""
+			result = st.session_state.get( 'classification_data_processing_result' )
+			if result is not None:
+				return result[ 0 ].copy( )
+			return st.session_state[ 'df_working' ].copy( )
+
 		def get_classification_columns( numeric_only: bool = False,
-			categorical_only: bool = False ) -> list[ str ]:
+			categorical_only: bool = False, data_processing: bool=False ) -> list[ str ]:
 			"""Return selectable classification preprocessing columns.
 
 			Purpose:
@@ -6008,7 +6026,8 @@ elif mode == 'Classification Models':
 			Returns:
 			    list[str]: Column names available for the requested preprocessing operation.
 			"""
-			df_input = get_classification_pipeline_frame( )
+			df_input = (get_classification_data_processing_frame( ) if data_processing
+				else get_classification_pipeline_frame( ))
 			if numeric_only:
 				return [ col for col in df_input.columns if
 					pd.api.types.is_numeric_dtype( df_input[ col ] ) ]
@@ -6202,6 +6221,52 @@ elif mode == 'Classification Models':
 			st.session_state.pop( 'classification_feature_charts', None )
 			commit_frame( df_after )
 		
+		def commit_classification_data_processing_frame( df_before: pd.DataFrame, df_after: pd.DataFrame, source_columns: list[ str ], preserve_source_names: bool ) -> None:
+			"""Commit the result of a Data Processing operation.
+
+			Purpose:
+			    Reconciles predictor and target roles from the Data Processing stage and
+			    records its output before the next Feature Engineering operation.
+
+			Args:
+			    df_before (pd.DataFrame): Input to Data Processing.
+			    df_after (pd.DataFrame): Result of Data Processing.
+			    source_columns (list[str]): Columns consumed by the operation.
+			    preserve_source_names (bool): Whether the source names still identify the output.
+
+			Returns:
+			    None: Updates the active pipeline and Data Processing result.
+			"""
+			baseline = st.session_state.get( 'classification_data_processing_result' )
+			if baseline is None:
+				baseline = st.session_state.get( 'classification_embedding_baseline' )
+			if baseline is not None:
+				_, features_before, targets_before = baseline
+				st.session_state[ 'features' ] = features_before.copy( )
+				st.session_state[ 'targets' ] = targets_before.copy( )
+			commit_classification_processed_frame( df_before, df_after, source_columns, preserve_source_names )
+			st.session_state[ 'classification_data_processing_result' ] = (
+				st.session_state[ 'df_processed' ], st.session_state[ 'features' ].copy( ),
+				st.session_state[ 'targets' ].copy( ) )
+
+		def commit_classification_embedding_frame( df_before: pd.DataFrame, df_after: pd.DataFrame, source_columns: list[ str ], preserve_source_names: bool ) -> None:
+			"""Commit embedding coordinates and invalidate previous model results.
+
+			Purpose:
+			    Replaces the active training frame while keeping the Data Processing result.
+
+			Args:
+			    df_before (pd.DataFrame): Input to the embedding.
+			    df_after (pd.DataFrame): Result containing the embedding coordinates.
+			    source_columns (list[str]): Columns replaced by the embedding.
+			    preserve_source_names (bool): Whether the source names still identify the output.
+
+			Returns:
+			    None: Updates the active Classification pipeline.
+			"""
+			clear_classification_processed_state( restore_working_selection=False, clear_data_processing=False )
+			commit_classification_processed_frame( df_before, df_after, source_columns, preserve_source_names )
+
 		df_working_current = st.session_state[ 'df_working' ].copy( )
 		source_signature = get_classification_source_signature( df_working_current )
 		prior_signature = st.session_state.get( 'classification_processing_source_signature',
@@ -6219,7 +6284,7 @@ elif mode == 'Classification Models':
 					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
 						help=cfg.STANDARD_SCALER )
 					
-					options = get_classification_columns( numeric_only=True )
+					options = get_classification_columns( numeric_only=True, data_processing=True )
 					prune_classification_multiselect( 'classification_standard_scaler_cols',
 						options )
 					columns = st.multiselect( 'Columns', options=options,
@@ -6229,7 +6294,7 @@ elif mode == 'Classification Models':
 					with a1:
 						if st.button( label='Apply', icon='✔️', use_container_width=True,
 								key='classification_standard_scaler_apply' ):
-							df_input = get_classification_pipeline_frame( )
+							df_input = get_classification_data_processing_frame( )
 							columns = get_valid_classification_columns( columns, df_input )
 							if require_classification_columns( columns, 'Standard Scaler' ):
 								scaler = StandardScaler( )
@@ -6238,7 +6303,7 @@ elif mode == 'Classification Models':
 									get_numeric_classification_subset( df_input,
 										columns ).to_numpy( ) )
 								df_output[ columns ] = result
-								commit_classification_processed_frame( df_input, df_output,
+								commit_classification_data_processing_frame( df_input, df_output,
 									columns,
 									True )
 								st.success( 'Standard Scaler applied.' )
@@ -6256,7 +6321,7 @@ elif mode == 'Classification Models':
 					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
 						help=cfg.MINMAX_SCALER )
 					
-					options = get_classification_columns( numeric_only=True )
+					options = get_classification_columns( numeric_only=True, data_processing=True )
 					prune_classification_multiselect( 'classification_minmax_scaler_cols',
 						options )
 					scale_cols = st.multiselect( 'Columns', options=options,
@@ -6266,7 +6331,7 @@ elif mode == 'Classification Models':
 					with a1:
 						if st.button( label='Apply', icon='✔️', key='classification_minmax_apply',
 								use_container_width=True ):
-							df_input = get_classification_pipeline_frame( )
+							df_input = get_classification_data_processing_frame( )
 							scale_cols = get_valid_classification_columns( scale_cols, df_input )
 							if require_classification_columns( scale_cols, 'Min-Max Scaler' ):
 								scaler = MinMaxScaler( )
@@ -6275,7 +6340,7 @@ elif mode == 'Classification Models':
 									get_numeric_classification_subset( df_input,
 										scale_cols ).to_numpy( ) )
 								df_output[ scale_cols ] = result
-								commit_classification_processed_frame( df_input, df_output,
+								commit_classification_data_processing_frame( df_input, df_output,
 									scale_cols, True )
 								st.success( 'Min-Max Scaler applied.' )
 								st.rerun( )
@@ -6292,7 +6357,7 @@ elif mode == 'Classification Models':
 					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
 						help=cfg.ROBUST_SCALER )
 					
-					options = get_classification_columns( numeric_only=True )
+					options = get_classification_columns( numeric_only=True, data_processing=True )
 					prune_classification_multiselect( 'classification_robust_scaler_cols',
 						options )
 					scale_cols = st.multiselect( 'Columns', options=options,
@@ -6302,7 +6367,7 @@ elif mode == 'Classification Models':
 					with a1:
 						if st.button( label='Apply', icon='✔️', key='classification_robust_apply',
 								use_container_width=True ):
-							df_input = get_classification_pipeline_frame( )
+							df_input = get_classification_data_processing_frame( )
 							scale_cols = get_valid_classification_columns( scale_cols, df_input )
 							if require_classification_columns( scale_cols, 'Robust Scaler' ):
 								scaler = RobustScaler( )
@@ -6311,7 +6376,7 @@ elif mode == 'Classification Models':
 									get_numeric_classification_subset( df_input,
 										scale_cols ).to_numpy( ) )
 								df_output[ scale_cols ] = result
-								commit_classification_processed_frame( df_input, df_output,
+								commit_classification_data_processing_frame( df_input, df_output,
 									scale_cols, True )
 								st.success( 'Robust Scaler applied.' )
 								st.rerun( )
@@ -6328,7 +6393,7 @@ elif mode == 'Classification Models':
 					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
 						help=cfg.NORMAL_SCALER )
 					
-					options = get_classification_columns( numeric_only=True )
+					options = get_classification_columns( numeric_only=True, data_processing=True )
 					prune_classification_multiselect( 'classification_normal_scaler_cols',
 						options )
 					scale_cols = st.multiselect( 'Columns', options=options,
@@ -6342,7 +6407,7 @@ elif mode == 'Classification Models':
 						if st.button( label='Apply', icon='✔️',
 								key='classification_normal_scaler_apply',
 								use_container_width=True ):
-							df_input = get_classification_pipeline_frame( )
+							df_input = get_classification_data_processing_frame( )
 							scale_cols = get_valid_classification_columns( scale_cols, df_input )
 							if require_classification_columns( scale_cols, 'Normal Scaler' ):
 								scaler = NormalScaler( norm=norm )
@@ -6351,7 +6416,7 @@ elif mode == 'Classification Models':
 									get_numeric_classification_subset( df_input,
 										scale_cols ).to_numpy( ) )
 								df_output[ scale_cols ] = result
-								commit_classification_processed_frame( df_input, df_output,
+								commit_classification_data_processing_frame( df_input, df_output,
 									scale_cols, True )
 								st.success( 'NormalScaler applied.' )
 								st.rerun( )
@@ -6368,7 +6433,7 @@ elif mode == 'Classification Models':
 					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
 						help=cfg.MAXABS_SCALER )
 					
-					options = get_classification_columns( numeric_only=True )
+					options = get_classification_columns( numeric_only=True, data_processing=True )
 					prune_classification_multiselect( 'classification_maxabs_scaler_cols',
 						options )
 					scale_cols = st.multiselect( 'Columns', options=options,
@@ -6379,7 +6444,7 @@ elif mode == 'Classification Models':
 						if st.button( label='Apply', icon='✔️',
 								key='classification_maxabs_scaler_apply',
 								use_container_width=True ):
-							df_input = get_classification_pipeline_frame( )
+							df_input = get_classification_data_processing_frame( )
 							scale_cols = get_valid_classification_columns( scale_cols, df_input )
 							if require_classification_columns( scale_cols, 'Max-Absolute Scaler' ):
 								scaler = MaxAbsScaler( )
@@ -6388,7 +6453,7 @@ elif mode == 'Classification Models':
 									get_numeric_classification_subset( df_input,
 										scale_cols ).to_numpy( ) )
 								df_output[ scale_cols ] = result
-								commit_classification_processed_frame( df_input, df_output,
+								commit_classification_data_processing_frame( df_input, df_output,
 									scale_cols, True )
 								st.success( 'MaxAbsScaler applied.' )
 								st.rerun( )
@@ -6407,7 +6472,7 @@ elif mode == 'Classification Models':
 					st.caption( 'Imputer Description', width='stretch', text_alignment='left',
 						help=cfg.MEAN_IMPUTER )
 					
-					options = get_classification_columns( numeric_only=True )
+					options = get_classification_columns( numeric_only=True, data_processing=True )
 					prune_classification_multiselect( 'classification_mean_imputer_cols', options )
 					impute_cols = st.multiselect( 'Columns', options=options,
 						key='classification_mean_imputer_cols' )
@@ -6420,7 +6485,7 @@ elif mode == 'Classification Models':
 						if st.button( label='Apply', icon='✔️',
 								key='classification_mean_imputer_apply',
 								use_container_width=True ):
-							df_input = get_classification_pipeline_frame( )
+							df_input = get_classification_data_processing_frame( )
 							impute_cols = get_valid_classification_columns( impute_cols, df_input )
 							if require_classification_columns( impute_cols, 'Mean Imputer' ):
 								imputer = MeanImputer( strategy='mean',
@@ -6431,7 +6496,7 @@ elif mode == 'Classification Models':
 								
 								df_output = replace_columns( df_input, impute_cols, result,
 									'mean_imputer' )
-								commit_classification_processed_frame( df_input, df_output,
+								commit_classification_data_processing_frame( df_input, df_output,
 									impute_cols, not bool( add_indicator ) )
 								st.success( 'MeanImputer applied.' )
 								st.rerun( )
@@ -6448,7 +6513,7 @@ elif mode == 'Classification Models':
 					st.caption( 'Imputer Description', width='stretch', text_alignment='left',
 						help=cfg.NEAREST_NEIGHBOR_IMPUTER )
 					
-					options = get_classification_columns( numeric_only=True )
+					options = get_classification_columns( numeric_only=True, data_processing=True )
 					prune_classification_multiselect( 'classification_nearest_imputer_cols',
 						options )
 					impute_cols = st.multiselect( 'Columns', options=options,
@@ -6462,7 +6527,7 @@ elif mode == 'Classification Models':
 						if st.button( label='Apply', icon='✔️',
 								key='classification_nearest_imputer_apply',
 								use_container_width=True ):
-							df_input = get_classification_pipeline_frame( )
+							df_input = get_classification_data_processing_frame( )
 							impute_cols = get_valid_classification_columns( impute_cols, df_input )
 							if require_classification_columns( impute_cols,
 									'Nearest Neighbor Imputer' ):
@@ -6473,7 +6538,7 @@ elif mode == 'Classification Models':
 								
 								df_output = replace_columns( df_input, impute_cols, result,
 									'nearest_imputer' )
-								commit_classification_processed_frame( df_input, df_output,
+								commit_classification_data_processing_frame( df_input, df_output,
 									impute_cols, True )
 								st.success( 'Nearest Imputer applied.' )
 								st.rerun( )
@@ -6490,7 +6555,7 @@ elif mode == 'Classification Models':
 					st.caption( 'Imputer Description', width='stretch', text_alignment='left',
 						help=cfg.ITERATIVE_IMPUTER )
 					
-					options = get_classification_columns( numeric_only=True )
+					options = get_classification_columns( numeric_only=True, data_processing=True )
 					prune_classification_multiselect( 'classification_iterative_imputer_cols',
 						options )
 					impute_cols = st.multiselect( 'Columns', options=options,
@@ -6507,7 +6572,7 @@ elif mode == 'Classification Models':
 						if st.button( 'Apply Iterative Imputer', icon='✔️',
 								key='classification_iterative_imputer_apply',
 								use_container_width=True ):
-							df_input = get_classification_pipeline_frame( )
+							df_input = get_classification_data_processing_frame( )
 							impute_cols = get_valid_classification_columns( impute_cols, df_input )
 							if require_classification_columns( impute_cols, 'Iterative Imputer' ):
 								imputer = IterativeImputer( max_iter=int( max_iter ),
@@ -6518,7 +6583,7 @@ elif mode == 'Classification Models':
 								
 								df_output = replace_columns( df_input, impute_cols, result,
 									'iterative_imputer' )
-								commit_classification_processed_frame( df_input, df_output,
+								commit_classification_data_processing_frame( df_input, df_output,
 									impute_cols, True )
 								st.success( 'Iterative Imputer applied.' )
 								st.rerun( )
@@ -6535,7 +6600,7 @@ elif mode == 'Classification Models':
 					st.caption( 'Imputer Description', width='stretch', text_alignment='left',
 						help=cfg.SIMPLE_IMPUTER )
 					
-					options = get_classification_columns( )
+					options = get_classification_columns( data_processing=True )
 					prune_classification_multiselect( 'classification_simple_imputer_cols',
 						options )
 					impute_cols = st.multiselect( 'Columns', options=options,
@@ -6559,7 +6624,7 @@ elif mode == 'Classification Models':
 						if st.button( 'Apply SimpleImputer', icon='✔️',
 								key='classification_simpleimputer_apply',
 								use_container_width=True ):
-							df_input = get_classification_pipeline_frame( )
+							df_input = get_classification_data_processing_frame( )
 							impute_cols = get_valid_classification_columns( impute_cols, df_input )
 							if require_classification_columns( impute_cols, 'Simple Imputer' ):
 								if strategy in [ 'mean', 'median' ]:
@@ -6577,7 +6642,7 @@ elif mode == 'Classification Models':
 								result = imputer.fit_transform( df_values.to_numpy( ) )
 								df_output = replace_columns( df_input, impute_cols, result,
 									'simple_imputer' )
-								commit_classification_processed_frame( df_input, df_output,
+								commit_classification_data_processing_frame( df_input, df_output,
 									impute_cols, not bool( add_indicator ) )
 								st.success( 'Simple Imputer Applied' )
 								st.rerun( )
@@ -6596,7 +6661,7 @@ elif mode == 'Classification Models':
 				with st.expander( 'One-Hot Encoder', expanded=False ):
 					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
 						help=cfg.ONEHOT_ENCODER )
-					options = get_classification_columns( categorical_only=True )
+					options = get_classification_columns( categorical_only=True, data_processing=True )
 					prune_classification_multiselect( 'classification_onehot_cols', options )
 					encode_cols = st.multiselect( 'Columns', options=options,
 						key='classification_onehot_cols' )
@@ -6609,7 +6674,7 @@ elif mode == 'Classification Models':
 					with a1:
 						if st.button( label='Apply', icon='✔️', key='classification_onehot_apply',
 								use_container_width=True ):
-							df_input = get_classification_pipeline_frame( )
+							df_input = get_classification_data_processing_frame( )
 							encode_cols = get_valid_classification_columns( encode_cols, df_input )
 							if require_classification_columns( encode_cols, 'One-Hot Encoder' ):
 								encoder = OneHotEncoder( sparse=bool( sparse ), unknown=unknown )
@@ -6617,7 +6682,7 @@ elif mode == 'Classification Models':
 									df_input[ encode_cols ].fillna( '' ).astype( str ).to_numpy( ) )
 								df_output = replace_columns( df_input, encode_cols, result,
 									'onehot' )
-								commit_classification_processed_frame( df_input, df_output,
+								commit_classification_data_processing_frame( df_input, df_output,
 									encode_cols, False )
 								st.success( 'One-Hot Encoder applied.' )
 								st.rerun( )
@@ -6631,7 +6696,7 @@ elif mode == 'Classification Models':
 				with st.expander( 'Ordinal Encoder', expanded=False ):
 					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
 						help=cfg.ORDINAL_ENCODER )
-					options = get_classification_columns( categorical_only=True )
+					options = get_classification_columns( categorical_only=True, data_processing=True )
 					prune_classification_multiselect( 'classification_ordinal_cols', options )
 					encode_cols = st.multiselect( 'Columns', options=options,
 						key='classification_ordinal_cols' )
@@ -6639,7 +6704,7 @@ elif mode == 'Classification Models':
 					with a1:
 						if st.button( label='Apply', icon='✔️', key='classification_ordinal_apply',
 								use_container_width=True ):
-							df_input = get_classification_pipeline_frame( )
+							df_input = get_classification_data_processing_frame( )
 							encode_cols = get_valid_classification_columns( encode_cols, df_input )
 							if require_classification_columns( encode_cols, 'Ordinal Encoder' ):
 								encoder = OrdinalEncoder( )
@@ -6648,7 +6713,7 @@ elif mode == 'Classification Models':
 									df_output[ encode_cols ].fillna( '' ).astype(
 										str ).to_numpy( ) )
 								df_output[ encode_cols ] = result
-								commit_classification_processed_frame( df_input, df_output,
+								commit_classification_data_processing_frame( df_input, df_output,
 									encode_cols, True )
 								st.success( 'Ordinal Encoder Applied.' )
 								st.rerun( )
@@ -6662,7 +6727,7 @@ elif mode == 'Classification Models':
 				with st.expander( 'Label Encoder', expanded=False ):
 					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
 						help=cfg.LABEL_ENCODER )
-					options = get_classification_columns( )
+					options = get_classification_columns( data_processing=True )
 					prune_classification_selectbox( 'classification_label_encoder_col', options )
 					target_col = st.selectbox( 'Column', options=options,
 						key='classification_label_encoder_col' )
@@ -6671,14 +6736,14 @@ elif mode == 'Classification Models':
 						if st.button( label='Apply', icon='✔️',
 								key='classification_label_encoder_apply',
 								use_container_width=True ):
-							df_input = get_classification_pipeline_frame( )
+							df_input = get_classification_data_processing_frame( )
 							if target_col and target_col in df_input.columns:
 								encoder = LabelEncoder( )
 								df_output = df_input.copy( )
 								result = encoder.fit_transform(
 									df_output[ target_col ].fillna( '' ).astype( str ).to_numpy( ) )
 								df_output[ target_col ] = result
-								commit_classification_processed_frame( df_input, df_output,
+								commit_classification_data_processing_frame( df_input, df_output,
 									[ target_col ], True )
 								st.success( 'Label Encoder Applied.' )
 								st.rerun( )
@@ -6695,7 +6760,7 @@ elif mode == 'Classification Models':
 				with st.expander( 'Target Encoder', expanded=False ):
 					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
 						help=cfg.TARGET_ENCODER )
-					options = get_classification_columns( )
+					options = get_classification_columns( data_processing=True )
 					prune_classification_multiselect( 'classification_target_encoder_cols',
 						options )
 					encode_cols = st.multiselect( 'Categorical Feature Columns', options=options,
@@ -6709,7 +6774,7 @@ elif mode == 'Classification Models':
 						if st.button( label='Apply', icon='✔️',
 								key='classification_target_encoder_apply',
 								use_container_width=True ):
-							df_input = get_classification_pipeline_frame( )
+							df_input = get_classification_data_processing_frame( )
 							encode_cols = get_valid_classification_columns( encode_cols, df_input )
 							if require_classification_columns( encode_cols, 'Target Encoder' ):
 								if target_col and target_col in df_input.columns:
@@ -6720,7 +6785,7 @@ elif mode == 'Classification Models':
 									result = encoder.fit_transform( X_enc, y_enc )
 									df_output = replace_columns( df_input, encode_cols, result,
 										'target_encoder' )
-									commit_classification_processed_frame( df_input, df_output,
+									commit_classification_data_processing_frame( df_input, df_output,
 										encode_cols, False )
 									st.success( 'Target Encoder Applied.' )
 									st.rerun( )
@@ -6738,7 +6803,7 @@ elif mode == 'Classification Models':
 				with st.expander( 'Polynomial Features', expanded=False ):
 					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
 						help=cfg.POLYNOMIAL_FEATURES )
-					options = get_classification_columns( numeric_only=True )
+					options = get_classification_columns( numeric_only=True, data_processing=True )
 					prune_classification_multiselect( 'classification_polynomial_cols', options )
 					poly_cols = st.multiselect( 'Columns', options=options,
 						key='classification_polynomial_cols' )
@@ -6750,7 +6815,7 @@ elif mode == 'Classification Models':
 					with a1:
 						if st.button( label='Apply', icon='✔️',
 								key='classification_polynomial_apply', use_container_width=True ):
-							df_input = get_classification_pipeline_frame( )
+							df_input = get_classification_data_processing_frame( )
 							poly_cols = get_valid_classification_columns( poly_cols, df_input )
 							if require_classification_columns( poly_cols, 'Polynomial Features' ):
 								encoder = PolynomialFeatures( degree=int( degree ),
@@ -6760,7 +6825,7 @@ elif mode == 'Classification Models':
 										poly_cols ).to_numpy( ) )
 								df_output = replace_columns( df_input, poly_cols, result,
 									'polynomial' )
-								commit_classification_processed_frame( df_input, df_output,
+								commit_classification_data_processing_frame( df_input, df_output,
 									poly_cols, False )
 								st.success( 'PolynomialFeatures applied.' )
 								st.rerun( )
@@ -6778,7 +6843,7 @@ elif mode == 'Classification Models':
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.BINARIZER )
 					
-					options = get_classification_columns( numeric_only=True )
+					options = get_classification_columns( numeric_only=True, data_processing=True )
 					prune_classification_multiselect( 'classification_binarizer_cols', options )
 					transform_cols = st.multiselect( 'Columns', options=options,
 						key='classification_binarizer_cols' )
@@ -6792,7 +6857,7 @@ elif mode == 'Classification Models':
 					with a1:
 						if st.button( 'Apply Binarizer', key='classification_binarizer_apply',
 								use_container_width=True ):
-							df_input = get_classification_pipeline_frame( )
+							df_input = get_classification_data_processing_frame( )
 							transform_cols = get_valid_classification_columns( transform_cols,
 								df_input )
 							if require_classification_columns( transform_cols, 'Binarizer' ):
@@ -6803,7 +6868,7 @@ elif mode == 'Classification Models':
 									get_numeric_classification_subset( df_input,
 										transform_cols ).to_numpy( ) )
 								df_output[ transform_cols ] = result
-								commit_classification_processed_frame( df_input, df_output,
+								commit_classification_data_processing_frame( df_input, df_output,
 									transform_cols, True )
 								st.success( 'Binarizer applied.' )
 								st.rerun( )
@@ -6820,7 +6885,7 @@ elif mode == 'Classification Models':
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.LABEL_BINARIZER )
 					
-					options = get_classification_columns( )
+					options = get_classification_columns( data_processing=True )
 					prune_classification_selectbox( 'classification_label_binarizer_col', options )
 					target_col = st.selectbox( 'Column', options=options,
 						key='classification_label_binarizer_col' )
@@ -6839,7 +6904,7 @@ elif mode == 'Classification Models':
 						if st.button( 'Apply LabelBinarizer',
 								key='classification_lblbinarizer_apply',
 								use_container_width=True ):
-							df_input = get_classification_pipeline_frame( )
+							df_input = get_classification_data_processing_frame( )
 							if target_col and target_col in df_input.columns:
 								transformer = LabelBinarizer( pos_label=int( pos_label ),
 									neg_label=int( neg_label ),
@@ -6849,7 +6914,7 @@ elif mode == 'Classification Models':
 								df_output = replace_columns( df_input, [ target_col ], result,
 									'label_binarizer' )
 								preserve_name = np.asarray( result ).ndim == 1
-								commit_classification_processed_frame( df_input, df_output,
+								commit_classification_data_processing_frame( df_input, df_output,
 									[ target_col ], preserve_name )
 								st.success( 'Label Binarizer Applied.' )
 								st.rerun( )
@@ -6868,7 +6933,7 @@ elif mode == 'Classification Models':
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.MULTILABEL_BINARIZER )
 					
-					options = get_classification_columns( )
+					options = get_classification_columns( data_processing=True )
 					prune_classification_selectbox( 'classification_multilabel_binarizer_col',
 						options )
 					target_col = st.selectbox( 'Column', options=options,
@@ -6885,7 +6950,7 @@ elif mode == 'Classification Models':
 						if st.button( label='Apply', icon='✔️',
 								key='classification_multilabel_binarizer_apply',
 								use_container_width=True ):
-							df_input = get_classification_pipeline_frame( )
+							df_input = get_classification_data_processing_frame( )
 							if target_col and target_col in df_input.columns:
 								y_multi = parse_multilabel_series( df_input[ target_col ],
 									delimiter=delimiter )
@@ -6894,7 +6959,7 @@ elif mode == 'Classification Models':
 								result = transformer.fit_transform( y_multi )
 								df_output = replace_columns( df_input, [ target_col ], result,
 									'multilabel_binarizer' )
-								commit_classification_processed_frame( df_input, df_output,
+								commit_classification_data_processing_frame( df_input, df_output,
 									[ target_col ], False )
 								st.success( 'Multi-Label Binarizer Applied.' )
 								st.rerun( )
@@ -6914,7 +6979,7 @@ elif mode == 'Classification Models':
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.TDIDF_TRANSFORMER )
 					
-					options = get_classification_columns( numeric_only=True )
+					options = get_classification_columns( numeric_only=True, data_processing=True )
 					prune_classification_multiselect( 'classification_tfidf_transformer_cols',
 						options )
 					text_count_cols = st.multiselect( 'Count Matrix Columns', options=options,
@@ -6937,7 +7002,7 @@ elif mode == 'Classification Models':
 						if st.button( label='Apply', icon='✔️',
 								key='classification_tfidf_transformer_apply',
 								use_container_width=True ):
-							df_input = get_classification_pipeline_frame( )
+							df_input = get_classification_data_processing_frame( )
 							text_count_cols = get_valid_classification_columns( text_count_cols,
 								df_input )
 							if require_classification_columns( text_count_cols,
@@ -6950,7 +7015,7 @@ elif mode == 'Classification Models':
 										text_count_cols ).to_numpy( ) )
 								df_output = replace_columns( df_input, text_count_cols, result,
 									'tfidf_transformer' )
-								commit_classification_processed_frame( df_input, df_output,
+								commit_classification_data_processing_frame( df_input, df_output,
 									text_count_cols, True )
 								st.success( 'TFIDF Transformer Applied.' )
 								st.rerun( )
@@ -6967,8 +7032,8 @@ elif mode == 'Classification Models':
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.COLUMN_TRANSFORMER )
 					
-					all_options = get_classification_columns( )
-					df_column_input = get_classification_pipeline_frame( )
+					all_options = get_classification_columns( data_processing=True )
+					df_column_input = get_classification_data_processing_frame( )
 					numeric_options = [ col for col in all_options if
 						pd.api.types.is_numeric_dtype( df_column_input[ col ] ) ]
 					categorical_options = [ col for col in all_options if
@@ -7006,7 +7071,7 @@ elif mode == 'Classification Models':
 						if st.button( 'Apply Column Transformer',
 								key='classification_column_transformer_apply',
 								use_container_width=True ):
-							df_input = get_classification_pipeline_frame( )
+							df_input = get_classification_data_processing_frame( )
 							numeric_columns = get_valid_classification_columns( numeric_columns,
 								df_input )
 							categorical_columns = get_valid_classification_columns(
@@ -7046,7 +7111,7 @@ elif mode == 'Classification Models':
 								df_output = normalize_result_frame( result=result,
 									index=df_input.index, prefix='column_transformer',
 									columns=None )
-								commit_classification_processed_frame( df_input, df_output,
+								commit_classification_data_processing_frame( df_input, df_output,
 									numeric_columns + categorical_columns, False )
 								st.success( 'ColumnTransformer applied.' )
 								st.rerun( )
@@ -7062,7 +7127,15 @@ elif mode == 'Classification Models':
 							st.success( 'Processed data cleared.' )
 							st.rerun( )
 
-		processed_data_container = st.container( )
+		data_processing_result = st.session_state.get( 'classification_data_processing_result' )
+		if data_processing_result is not None:
+			df_data_processing = data_processing_result[ 0 ]
+			st.divider( )
+			st.markdown( '##### Processed Data' )
+			st.caption(
+				f'Samples: {len( df_data_processing ):,} | Features: {len( data_processing_result[ 1 ] ):,}' )
+			render_data_editor( df_data_processing, key='classification_processed_data' )
+
 
 		# -----------------------------------------------------------------
 		# Feature Engineering
@@ -7707,7 +7780,7 @@ elif mode == 'Classification Models':
 			render_nonlinear_embeddings( 'classification', df_working,
 				get_classification_pipeline_frame( ),
 				lambda: clear_classification_processed_state( restore_working_selection=False ),
-				commit_classification_processed_frame,
+				commit_classification_embedding_frame,
 				lambda label, columns, df_input, df_output: record_classification_feature_charts( label,
 					'embedding', columns, df_input, df_output ) )
 
@@ -7729,13 +7802,6 @@ elif mode == 'Classification Models':
 		if not has_classification_frame( df_processed ):
 			df_processed = df_working.copy( )
 		
-		with processed_data_container:
-			st.divider( )
-			st.markdown( '##### Processed Data' )
-			st.caption(
-				f'Samples: {len( df_processed ):,} | Features: {len( df_processed.columns ):,}' )
-			render_data_editor( df_processed, key='classification_processed_data' )
-
 		# ------------------------------------------------------------------
 		# MODEL TRAINING
 		# ------------------------------------------------------------------
