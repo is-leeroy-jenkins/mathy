@@ -7533,6 +7533,11 @@ elif mode == 'Classification Models':
 				get_classification_pipeline_frame( ), clear_classification_processed_state,
 				commit_classification_processed_frame )
 
+		st.divider( )
+		
+		# Rows of pairs of visualizations go here
+		
+		
 		df_processed = st.session_state.get( 'df_processed', pd.DataFrame( ) )
 		if not has_classification_frame( df_processed ):
 			df_processed = df_working.copy( )
