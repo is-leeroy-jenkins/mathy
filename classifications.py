@@ -67,7 +67,10 @@ from sklearn.model_selection import train_test_split as split
 from sklearn.multiclass import OneVsRestClassifier
 from sklearn.preprocessing import Binarizer
 
-from boogr import Error, Logger
+if __package__:
+	from .boogr import Error, Logger
+else:
+	from boogr import Error, Logger
 
 def throw_if( name: str, value: object ) -> None:
 	"""Validate a required clustering argument.
