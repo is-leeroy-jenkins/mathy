@@ -61,6 +61,10 @@ class ApplicationRuntime( unittest.TestCase ):
 
 			app.button( key=f'{prefix}_create_dataset' ).click( ).run( )
 			self.assertFalse( app.exception, str( app.exception ) )
+			processing_sections = ( '##### Data Processing', '##### Processed Data',
+				'##### Dimensionality Reduction' )
+			self.assertEqual( [ item.value for item in app.markdown if item.value in
+				processing_sections ], list( processing_sections ) )
 			labels = [ block.label for block in [ *app.expander, *app.get( 'status' ) ] ]
 			for label in (
 					'Non-Linear Embedding', 'Locally Linear Embedding', 'Isomap',

@@ -6902,6 +6902,8 @@ elif mode == 'Classification Models':
 							st.success( 'Processed data cleared.' )
 							st.rerun( )
 
+		processed_data_container = st.container( )
+
 		# -----------------------------------------------------------------
 		# Dimensionality Reduction
 		# -----------------------------------------------------------------
@@ -7512,15 +7514,16 @@ elif mode == 'Classification Models':
 				get_classification_pipeline_frame( ), clear_classification_processed_state,
 				commit_classification_processed_frame )
 
-		blue_divider( )
 		df_processed = st.session_state.get( 'df_processed', pd.DataFrame( ) )
 		if not has_loaded_dataset( df_processed ):
 			df_processed = df_working.copy( )
 		
-		st.markdown( '##### Processed Data' )
-		st.caption(
-			f'Samples: {len( df_processed ):,} | Features: {len( df_processed.columns ):,}' )
-		render_data_editor( df_processed, key='classification_processed_data' )
+		with processed_data_container:
+			blue_divider( )
+			st.markdown( '##### Processed Data' )
+			st.caption(
+				f'Samples: {len( df_processed ):,} | Features: {len( df_processed.columns ):,}' )
+			render_data_editor( df_processed, key='classification_processed_data' )
 		
 		# ------------------------------------------------------------------
 		# MODEL TRAINING
@@ -11507,6 +11510,8 @@ elif mode == 'Regression Models':
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 			
+		processed_data_container = st.container( )
+
 		blue_divider( )
 		st.markdown( '##### Dimensionality Reduction' )
 		reduce_c1, reduce_c2 = st.columns( [ 0.50, 0.50 ], border=True )
@@ -12063,16 +12068,17 @@ elif mode == 'Regression Models':
 			render_nonlinear_embeddings( 'regression', df_working,
 				st.session_state.get( 'df_processed' ), clear_regression_results )
 
-		blue_divider( )
 		df_processed = st.session_state.get( 'df_processed', None )
 		if not has_loaded_dataset( df_processed ):
 			df_processed = df_working.copy( )
 			commit_frame( df_processed )
 		
-		st.markdown( '##### Processed Data' )
-		st.caption(
-			f'Samples: {len( df_processed ):,} | Features: {len( df_processed.columns ):,}' )
-		render_data_editor( df_processed, key='regression_processed_data' )
+		with processed_data_container:
+			blue_divider( )
+			st.markdown( '##### Processed Data' )
+			st.caption(
+				f'Samples: {len( df_processed ):,} | Features: {len( df_processed.columns ):,}' )
+			render_data_editor( df_processed, key='regression_processed_data' )
 		
 		# ------------------------------------------------------------------
 		# MODEL TRAINING
@@ -16708,6 +16714,8 @@ elif mode == 'Clustering Models':
 							commit_frame( df_processed )
 							st.success( 'Reset to Working.' )
 		
+		processed_data_container = st.container( )
+
 		# -----------------------------------------------------------------
 		# Feature Engineering
 		# -----------------------------------------------------------------
@@ -17221,11 +17229,12 @@ elif mode == 'Clustering Models':
 			render_nonlinear_embeddings( 'cluster', df_working, df_processed,
 				clear_clustering_results )
 
-		blue_divider( )
-		st.markdown( '##### Processed Data' )
-		st.caption(
-			f'Samples: {len( df_processed ):,} | Features: {len( df_processed.columns ):,}' )
-		render_data_editor( df_processed, key='cluster_processed_data' )
+		with processed_data_container:
+			blue_divider( )
+			st.markdown( '##### Processed Data' )
+			st.caption(
+				f'Samples: {len( df_processed ):,} | Features: {len( df_processed.columns ):,}' )
+			render_data_editor( df_processed, key='cluster_processed_data' )
 		
 		# ------------------------------------------------------------------
 		# MODEL INPUT
