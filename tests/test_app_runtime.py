@@ -1,6 +1,10 @@
 """Streamlit application startup and model navigation regression coverage."""
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+import pandas as pd
+from sklearn.datasets import make_s_curve
 from streamlit.testing.v1 import AppTest
 
 
@@ -15,3 +19,102 @@ class ApplicationRuntime( unittest.TestCase ):
 		for mode in [ 'Classification Models', 'Regression Models' ]:
 			app.radio( key='ml_mode_radio' ).set_value( mode ).run( )
 			self.assertFalse( app.exception, str( app.exception ) )
+
+	def test_classification_nonlinear_embeddings( self ) -> None:
+		"""Verify embedding controls update and reset classification inputs."""
+		self.check_nonlinear_embeddings( 'Classification Models', 'classification', 'Species' )
+
+	def test_regression_nonlinear_embeddings( self ) -> None:
+		"""Verify embedding controls update and reset regression inputs."""
+		self.check_nonlinear_embeddings( 'Regression Models', 'regression', 'Outcome' )
+
+	def test_clustering_nonlinear_embeddings( self ) -> None:
+		"""Verify embedding controls update and reset clustering inputs."""
+		self.check_nonlinear_embeddings( 'Clustering Models', 'cluster', 'Outcome' )
+
+	def check_nonlinear_embeddings( self, mode: str, prefix: str, target: str ) -> None:
+		"""Exercise every embedding with a preserved target and an unselected predictor.
+
+		Args:
+		    mode (str): Model mode to open.
+		    prefix (str): Widget namespace for the model.
+		    target (str): Target column to preserve.
+		"""
+		path = Path( __file__ ).resolve( ).parents[ 1 ] / 'app.py'
+		X, distance = make_s_curve( 60, noise=0.01, random_state=42 )
+		embedded_columns = [ 'Length', 'Width', 'Depth' ]
+		df_source = pd.DataFrame( X, columns=embedded_columns )
+		df_source[ 'Unselected' ] = distance ** 2
+		df_source[ 'Outcome' ] = distance
+		df_source[ 'Species' ] = [ 'A', 'B' ] * len( X[ ::2 ] )
+		features = embedded_columns + [ 'Unselected' ]
+		with patch( 'pandas.read_excel', return_value=df_source ):
+			app = AppTest.from_file( str( path ), default_timeout=90 ).run( )
+			app.radio( key='ml_mode_radio' ).set_value( mode ).run( )
+			next( control for control in app.multiselect if
+				control.label == 'Select Features' ).set_value( features ).run( )
+			if prefix == 'cluster':
+				next( control for control in app.multiselect if
+					control.label == 'Select Targets' ).set_value( [ target ] )
+			else:
+				app.selectbox( key=f'{prefix}_target' ).set_value( target )
+
+			app.button( key=f'{prefix}_create_dataset' ).click( ).run( )
+			self.assertFalse( app.exception, str( app.exception ) )
+			labels = [ block.label for block in [ *app.expander, *app.get( 'status' ) ] ]
+			for label in (
+					'Non-Linear Embedding', 'Locally Linear Embedding', 'Isomap',
+					'Laplacian Eigenmaps', 't-SNE' ):
+				self.assertEqual( labels.count( label ), 1, str( labels ) )
+
+			self.assertEqual( sum( button.key == f'{prefix}_tfidf_vectorizer_apply'
+				for button in app.button ), 1 )
+			self.assertEqual( sum( button.key == f'{prefix}_pca_apply' for button in app.button ), 1 )
+
+			df_working = app.session_state[ 'df_working' ].copy( )
+			app.multiselect( key=f'{prefix}_isomap_cols' ).set_value( embedded_columns )
+			app.number_input( key=f'{prefix}_isomap_neighbors' ).set_value( len( df_working ) )
+			app.button( key=f'{prefix}_isomap_apply' ).click( ).run( )
+			self.assertFalse( app.exception, str( app.exception ) )
+			self.assertTrue( any( 'Neighbors must be smaller' in error.value for error in app.error ) )
+			pd.testing.assert_frame_equal( app.session_state[ 'df_working' ], df_working )
+			app.number_input( key=f'{prefix}_isomap_neighbors' ).set_value( 5 )
+			for method in ( 'lle', 'isomap', 'laplacian', 'tsne' ):
+				with self.subTest( method=method ):
+					key = f'{prefix}_{method}'
+					app.multiselect( key=f'{key}_cols' ).set_value( embedded_columns )
+					app.button( key=f'{key}_apply' ).click( ).run( )
+					self.assertFalse( app.exception, str( app.exception ) )
+					self.assertFalse( app.error, str( app.error ) )
+					df_result = app.session_state[ 'df_processed' ]
+					coordinates = [ f'{method}_1', f'{method}_2' ]
+					self.assertEqual( list( df_result.columns ), [ 'Unselected', target ] + coordinates )
+					pd.testing.assert_frame_equal( df_result[ [ 'Unselected', target ] ],
+						df_working[ [ 'Unselected', target ] ] )
+					self.assertEqual( app.session_state[ 'active_features' ],
+						(coordinates + [ 'Unselected' ] if prefix == 'classification'
+						 else [ 'Unselected' ] + coordinates) )
+
+					if method == 'lle':
+						if prefix == 'cluster':
+							app.button( key='cluster_kmeans_run' ).click( ).run( )
+							self.assertFalse( app.session_state[ 'df_cluster_kmeans_results' ].empty )
+						else:
+							app.checkbox( key=f'{prefix}_allow_exploratory_evaluation' ).check( ).run( )
+							train_key = ( 'classification_logistic_train' if prefix == 'classification'
+								else 'regression_ols_train' )
+							app.button( key=train_key ).click( ).run( )
+							self.assertIsNotNone( app.session_state[ 'model' ], str( app.error ) )
+							self.assertEqual( app.session_state[ 'X_train' ].shape[ 1 ], 3 )
+						self.assertFalse( app.exception, str( app.exception ) )
+						self.assertFalse( app.error, str( app.error ) )
+
+					app.button( key=f'{key}_reset' ).click( ).run( )
+					self.assertFalse( app.exception, str( app.exception ) )
+					pd.testing.assert_frame_equal( app.session_state[ 'df_processed' ], df_working )
+					self.assertEqual( app.session_state[ 'active_features' ], features )
+					if method == 'lle':
+						if prefix == 'cluster':
+							self.assertNotIn( 'df_cluster_kmeans_results', app.session_state )
+						else:
+							self.assertIsNone( app.session_state[ 'model' ] )
