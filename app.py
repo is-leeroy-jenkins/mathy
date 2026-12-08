@@ -5854,7 +5854,8 @@ elif mode == 'Classification Models':
 				targets = None
 				st.info( 'At least one column must remain available as the classification target.' )
 		
-		def clear_classification_processed_state( restore_working_selection: bool=True, clear_data_processing: bool=True ) -> None:
+		def clear_classification_processed_state( restore_working_selection: bool=True,
+			clear_data_processing: bool=True ) -> None:
 			"""Clear classification preprocessing outputs.
 
 			Purpose:
@@ -5918,8 +5919,8 @@ elif mode == 'Classification Models':
 				clear_classification_processed_state( restore_working_selection=False )
 				st.session_state[ 'features' ] = features.copy( )
 				st.session_state[ 'targets' ] = [ targets ] if targets else [ ]
-				st.session_state[ 'classification_embedding_baseline' ] = (
-					df_working.copy( ), features.copy( ), st.session_state[ 'targets' ].copy( ) )
+				st.session_state[ 'classification_embedding_baseline' ] = ( df_working.copy( ),
+					features.copy( ), st.session_state[ 'targets' ].copy( ) )
 				st.session_state[ 'df_working' ] = df_working.copy( )
 				commit_frame( df_working )
 				st.success( 'Working Dataset Created!' )
@@ -5944,7 +5945,7 @@ elif mode == 'Classification Models':
 		# Data Processing
 		# -----------------------------------------------------------------
 		blue_divider( )
-		st.markdown( '##### Data Processing' )
+		st.markdown( '##### Pre-Processing' )
 		
 		def has_classification_frame( df_frame: object ) -> bool:
 			"""Determine whether an object contains usable classification data.
@@ -6096,7 +6097,7 @@ elif mode == 'Classification Models':
 			return [ col for col in column_names if col in df_frame.columns ]
 			
 		def get_numeric_classification_subset( df_frame: pd.DataFrame,
-			column_names: list[ str ] ) -> pd.DataFrame:
+			column_names: List[ str ] ) -> pd.DataFrame:
 			"""Return a numeric classification dataframe subset.
 
 			Purpose:
@@ -6136,7 +6137,7 @@ elif mode == 'Classification Models':
 			return True
 			
 		def update_classification_pipeline_contract( df_before: pd.DataFrame, df_after: pd.DataFrame,
-			source_columns: list[ str ], preserve_source_names: bool ) -> None:
+			source_columns: List[ str ], preserve_source_names: bool ) -> None:
 			"""Update classification feature and target column contracts.
 
 			Purpose:
@@ -6195,7 +6196,7 @@ elif mode == 'Classification Models':
 			st.session_state[ 'targets' ] = targets_next
 			
 		def commit_classification_processed_frame( df_before: pd.DataFrame, df_after: pd.DataFrame,
-			source_columns: list[ str ] | None = None, preserve_source_names: bool = True ) -> None:
+			source_columns: List[ str ] | None=None, preserve_source_names: bool=True ) -> None:
 			"""Commit a classification preprocessing result.
 
 			Purpose:
@@ -6221,7 +6222,9 @@ elif mode == 'Classification Models':
 			st.session_state.pop( 'classification_feature_charts', None )
 			commit_frame( df_after )
 		
-		def commit_classification_data_processing_frame( df_before: pd.DataFrame, df_after: pd.DataFrame, source_columns: list[ str ], preserve_source_names: bool ) -> None:
+		def commit_classification_data_processing_frame( df_before: pd.DataFrame,
+			df_after: pd.DataFrame, source_columns: List[ str ],
+			preserve_source_names: bool ) -> None:
 			"""Commit the result of a Data Processing operation.
 
 			Purpose:
@@ -6249,7 +6252,9 @@ elif mode == 'Classification Models':
 				st.session_state[ 'df_processed' ], st.session_state[ 'features' ].copy( ),
 				st.session_state[ 'targets' ].copy( ) )
 
-		def commit_classification_embedding_frame( df_before: pd.DataFrame, df_after: pd.DataFrame, source_columns: list[ str ], preserve_source_names: bool ) -> None:
+		def commit_classification_embedding_frame( df_before: pd.DataFrame,
+			df_after: pd.DataFrame, source_columns: List[ str ],
+			preserve_source_names: bool ) -> None:
 			"""Commit embedding coordinates and invalidate previous model results.
 
 			Purpose:
