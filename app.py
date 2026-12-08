@@ -11840,7 +11840,6 @@ elif mode == 'Regression Models':
 
 							st.success( 'Reset to Working.' )
 					
-					reset_regression_stage( False )
 				
 				with st.expander( 'Target Encoder', expanded=False ):
 					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
