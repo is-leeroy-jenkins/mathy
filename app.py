@@ -71,7 +71,9 @@ from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
 from sklearn.utils.multiclass import type_of_target
 from sklearn.naive_bayes import GaussianNB
 from sklearn.metrics import (confusion_matrix, roc_curve, auc, r2_score, accuracy_score,
-                             precision_score, recall_score, f1_score)
+                             precision_score, recall_score, f1_score, balanced_accuracy_score,
+	precision_recall_fscore_support, precision_recall_curve, average_precision_score)
+from sklearn.calibration import calibration_curve
 
 try:
 	from xgboost import XGBClassifier
@@ -10618,11 +10620,7 @@ elif mode == 'Classification Models':
 			st.info( 'Evaluation data is incomplete. Retrain the classification model.' )
 			st.stop( )
 
-		from sklearn.metrics import (balanced_accuracy_score, precision_recall_fscore_support,
-			precision_recall_curve, average_precision_score)
-		from sklearn.calibration import calibration_curve
-
-		class_labels = model.labels
+			class_labels = model.labels
 		display_labels = [ str( label ) for label in class_labels ]
 		matrix = confusion_matrix( y_test, y_prediction, labels=class_labels )
 		precision, recall, f1, support = precision_recall_fscore_support(
