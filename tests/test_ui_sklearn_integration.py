@@ -105,7 +105,8 @@ class UIIntegrationContracts( unittest.TestCase ):
 			tree = ast.parse( path.read_text( encoding='utf-8' ) )
 			function = next( node for node in tree.body if isinstance( node, ast.FunctionDef )
 				and node.name == 'is_unmodified_model_input' )
-			namespace = { 'pd': pd }
+			from typing import List
+			namespace = { 'pd': pd, 'List': List }
 			exec( compile( ast.Module( body=[ function ], type_ignores=[ ] ),
 				str( path ), 'exec' ), namespace )
 			guard = namespace[ 'is_unmodified_model_input' ]
@@ -190,3 +191,31 @@ class UIIntegrationContracts( unittest.TestCase ):
 		self.assertIn( 'classification_error_observations_table', section )
 		self.assertIn( 'classification_error_pairs_table', section )
 		ast.parse( source )
+
+	def test_model_workflow_stage_order( self ) -> None:
+		"""Verify the visible data lifecycle is ordered consistently across model modes."""
+		source = (Path( __file__ ).resolve( ).parents[ 1 ] / 'app.py').read_text( encoding='utf-8' )
+		for mode in ( 'Regression Models', 'Clustering Models', 'Time-Series Models' ):
+			section = source.split( f"elif mode == '{mode}':", 1 )[ 1 ].split( '\nelif mode ==', 1 )[ 0 ]
+			headings = [ 'Data Shaping', 'Working Data', 'Data Preprocessing', 'Processed Data',
+				'Feature Engineering & Selection', 'Engineered Data', 'Training Data', 'Model Training' ]
+			positions = [ section.index( f"##### {heading}" ) for heading in headings ]
+			self.assertEqual( positions, sorted( positions ), mode )
+		ast.parse( source )
+
+	def test_clustering_plot_feature_counts( self ) -> None:
+		"""Verify cluster visualization accepts one or two selected axes."""
+		import plotly.express as px
+		import plotly.graph_objects as go
+		from typing import List, Optional
+		source = (Path( __file__ ).resolve( ).parents[ 1 ] / 'app.py').read_text( encoding='utf-8' )
+		tree = ast.parse( source )
+		function = next( node for node in tree.body if isinstance( node, ast.FunctionDef )
+			and node.name == 'create_cluster_figure' )
+		namespace = { 'pd': pd, 'px': px, 'go': go, 'List': List, 'Optional': Optional,
+			'throw_if': lambda name, value: None }
+		exec( compile( ast.Module( body=[ function ], type_ignores=[ ] ), 'app.py', 'exec' ), namespace )
+		df = pd.DataFrame( { 'x': [ 1, 2, 3 ], 'y': [ 4, 5, 6 ], 'Cluster': [ 0, 1, -1 ] } )
+		for columns in ( [ 'x' ], [ 'x', 'y' ] ):
+			figure = namespace[ 'create_cluster_figure' ]( df, columns, 'Assignments' )
+			self.assertTrue( figure.data )

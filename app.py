@@ -633,7 +633,8 @@ def reset_regression_mode_state( ) -> None:
 		'df_regression', 'df_regression_scores', 'df_features', 'df_targets', 'features',
 		'targets', 'selected_all', 'active_features', 'active_targets', 'X_data', 'X_train', 'X_test',
 		'y_train', 'y_test', 'y_series', 'y_prediction', 'model', 'elapsed_seconds',
-		'target_count' ]
+		'target_count', 'regression_pipeline_processed', 'regression_pipeline_engineered',
+		'regression_embedding_baseline', 'regression_source_signature' ]
 	
 	clear_keys( regression_keys )
 	st.session_state[ 'df_working' ] = pd.DataFrame( )
@@ -4286,21 +4287,77 @@ def create_cluster_figure( df_results: pd.DataFrame, feature_columns: List[ str 
 	throw_if( 'df_results', df_results )
 	throw_if( 'feature_columns', feature_columns )
 	throw_if( 'title', title )
-	x_column, y_column = feature_columns[ 0 ], feature_columns[ 1 ]
+	x_column = feature_columns[ 0 ]
 	df_plot = df_results.copy( )
-	df_plot[ 'Cluster Label' ] = df_plot[ 'Cluster' ].astype( str )
-	figure = px.scatter( df_plot, x=x_column, y=y_column, color='Cluster Label',
-		hover_data=df_plot.columns.tolist( ), opacity=0.78 )
-	figure.update_traces( marker={ 'size': 9 } )
-	if df_centroids is not None and not df_centroids.empty and \
-			x_column in df_centroids.columns and y_column in df_centroids.columns:
-		figure.add_trace( go.Scatter( x=df_centroids[ x_column ], y=df_centroids[ y_column ],
-			mode='markers', name=centroid_label, marker={ 'symbol': 'x', 'size': 16,
-				'color': '#F59E0B', 'line': { 'width': 2, 'color': '#F8FAFC' } },
-			hovertemplate=f'{centroid_label}<br>{x_column}: %{{x:.4f}}<br>'
-				f'{y_column}: %{{y:.4f}}<extra></extra>' ) )
+	label_column = 'Cluster Label'
+	while label_column in df_plot.columns:
+		label_column = f'_{label_column}'
+	df_plot[ label_column ] = df_plot[ 'Cluster' ].map(
+		lambda label: 'Noise' if label == -1 else str( label ) )
+	if len( feature_columns ) == 1:
+		figure = px.strip( df_plot, x=x_column, y=label_column, color=label_column,
+			color_discrete_map={ 'Noise': '#94A3B8' }, hover_data=df_plot.columns.tolist( ) )
+	else:
+		y_column = feature_columns[ 1 ]
+		figure = px.scatter( df_plot, x=x_column, y=y_column, color=label_column,
+			symbol=label_column, symbol_map={ 'Noise': 'x' },
+			color_discrete_map={ 'Noise': '#94A3B8' }, hover_data=df_plot.columns.tolist( ),
+			opacity=0.78 )
+		figure.update_traces( marker={ 'size': 9 } )
+		if df_centroids is not None and not df_centroids.empty and (
+				x_column in df_centroids.columns and y_column in df_centroids.columns):
+			figure.add_trace( go.Scatter( x=df_centroids[ x_column ], y=df_centroids[ y_column ],
+				mode='markers', name=centroid_label, marker={ 'symbol': 'x', 'size': 16,
+					'color': '#F59E0B', 'line': { 'width': 2, 'color': '#F8FAFC' } } ) )
 	figure.update_layout( title={ 'text': title } )
 	return figure
+
+def render_cluster_diagnostics( df_results: pd.DataFrame, feature_columns: List[ str ],
+	key: str ) -> None:
+	"""Render cluster assignments, membership and feature profiles without refitting.
+
+	Args:
+	    df_results (pd.DataFrame): Fitted observations with cluster assignments.
+	    feature_columns (list[str]): Fitted predictor columns.
+	    key (str): Unique estimator chart namespace.
+	"""
+	throw_if( 'df_results', df_results )
+	throw_if( 'feature_columns', feature_columns )
+	throw_if( 'key', key )
+	st.markdown( '###### Cluster Assignments' )
+	render_data_editor( df_results, key=f'{key}_assignments', disabled=True )
+	df_counts = df_results[ 'Cluster' ].value_counts( ).rename_axis( 'Cluster' ).reset_index( name='Count' )
+	df_counts[ 'Cluster' ] = df_counts[ 'Cluster' ].map( lambda label: 'Noise' if label == -1 else str( label ) )
+	figure = px.bar( df_counts, x='Cluster', y='Count', color='Cluster', text_auto=True )
+	figure.update_xaxes( type='category' )
+	render_mathy_plotly_chart( figure, f'{key}_membership_chart',
+		f'mathy_{key}_membership', 'Cluster Membership', 320 )
+	df_profiles = df_results.groupby( 'Cluster' )[ feature_columns ].mean( )
+	render_data_editor( df_profiles.reset_index( ), key=f'{key}_profiles', disabled=True )
+	df_numeric = df_results[ feature_columns ]
+	scale = df_numeric.std( ddof=0 ).replace( 0, np.nan )
+	df_standardized = (df_profiles - df_numeric.mean( )) / scale
+	figure = go.Figure( go.Heatmap( z=df_standardized.to_numpy( ),
+		x=feature_columns, y=[ str( label ) for label in df_profiles.index ],
+		colorscale='RdBu', zmid=0, colorbar={ 'title': 'Standardized mean' } ) )
+	render_mathy_plotly_chart( figure, f'{key}_profile_chart',
+		f'mathy_{key}_profile', 'Cluster Feature Profiles', 360 )
+	df_valid = df_results.loc[ df_results[ 'Cluster' ] != -1 ]
+	if 2 <= df_valid[ 'Cluster' ].nunique( ) < len( df_valid ):
+		from sklearn.metrics import silhouette_samples
+		# Bound quadratic distance computations for interactive diagnostics.
+		if len( df_valid ) <= 3000:
+			silhouette = silhouette_samples( df_valid[ feature_columns ], df_valid[ 'Cluster' ] )
+			df_silhouette = pd.DataFrame( { 'Cluster': df_valid[ 'Cluster' ].astype( str ),
+				'Silhouette': silhouette } )
+			figure = px.box( df_silhouette, x='Cluster', y='Silhouette', color='Cluster' )
+			figure.add_hline( y=0, line_dash='dash' )
+			render_mathy_plotly_chart( figure, f'{key}_silhouette_chart',
+				f'mathy_{key}_silhouette', 'Euclidean Silhouette (Noise Excluded)', 360 )
+		else:
+			st.caption( 'Silhouette visualization omitted for more than 3,000 non-noise observations.' )
+	else:
+		st.caption( 'Silhouette requires at least two non-noise clusters and fewer clusters than observations.' )
 
 def create_forecast_figure( series: np.ndarray, forecast: np.ndarray, variable: str,
 		title: str, forecast_label: str='Forecast' ) -> go.Figure:
@@ -4599,6 +4656,10 @@ with st.sidebar:
 			reset_classification_mode_state( )
 		elif selected_mode == 'Regression Models':
 			reset_regression_mode_state( )
+		elif selected_mode == 'Clustering Models':
+			clear_clustering_results( )
+			clear_keys( [ 'clustering_source_signature', 'cluster_embedding_baseline',
+				'cluster_pipeline_processed', 'cluster_pipeline_engineered' ] )
 	
 	def handle_db_mode_change( ) -> None:
 		"""Activate the selected data-management mode.
@@ -11116,6 +11177,11 @@ elif mode == 'Regression Models':
 			st.stop( )
 		
 		df_original = df_dataset.copy( )
+		regression_source_signature = (tuple( df_original.columns ), tuple( df_original.dtypes.astype( str ) ),
+			pd.util.hash_pandas_object( df_original, index=True ).to_numpy( ).tobytes( ))
+		if st.session_state.get( 'regression_source_signature' ) != regression_source_signature:
+			reset_regression_mode_state( )
+			st.session_state[ 'regression_source_signature' ] = regression_source_signature
 		st.session_state[ 'df_original' ] = df_original.copy( )
 		
 		numeric_columns = st.session_state.get( 'numeric_columns', [ ] ).copy( )
@@ -11261,8 +11327,6 @@ elif mode == 'Regression Models':
 				prior = st.session_state.get( 'regression_pipeline_engineered' )
 				if prior is not None:
 					base = prior
-			else:
-				st.session_state[ 'regression_pipeline_engineered' ] = None
 			if base is None:
 				base = st.session_state.get( 'regression_embedding_baseline' )
 			target_names = [ column for column in st.session_state.get( 'targets', [ ] )
@@ -11273,13 +11337,22 @@ elif mode == 'Regression Models':
 				if any( column not in df_frame.columns for column in previous_targets ):
 					target_names = [ column for column in st.session_state.get( 'targets', [ ] )
 						if column in df_frame.columns ]
+			if base is not None and previous_targets and not target_names:
+				st.error( 'Transformation removed required target/reference columns. The prior stage is preserved.' )
+				st.stop( )
+			if not df_frame.columns.is_unique or not df_frame.index.equals( df_working.index ):
+				st.error( 'Transformation must preserve row alignment and unique column names.' )
+				st.stop( )
+			if not engineered:
+				st.session_state[ 'regression_pipeline_engineered' ] = None
 			st.session_state[ 'targets' ] = target_names
 			st.session_state[ 'features' ] = [ column for column in df_frame.columns
 				if column not in target_names ]
 			stage_key = 'regression_pipeline_engineered' if engineered else 'regression_pipeline_processed'
 			st.session_state[ stage_key ] = (df_frame.copy( ),
 				st.session_state[ 'features' ].copy( ), target_names.copy( ))
-			st.session_state[ 'df_processed' ] = df_frame.copy( )
+			processed = st.session_state.get( 'regression_pipeline_processed' )
+			st.session_state[ 'df_processed' ] = processed[ 0 ].copy( ) if processed is not None else pd.DataFrame( )
 			commit_frame( df_frame )
 			clear_regression_results( )
 
@@ -11332,6 +11405,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, False )
 								st.success( 'Standard Scaler applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -11363,6 +11437,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, False )
 								st.success( 'Min-Max Scaler applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -11395,6 +11470,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, False )
 								st.success( 'Robust Scaler applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -11429,6 +11505,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, False )
 								st.success( 'NormalScaler applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -11461,6 +11538,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, False )
 								st.success( 'MaxAbsScaler applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -11503,6 +11581,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, False )
 								st.success( 'MeanImputer applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -11541,6 +11620,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, False )
 								st.success( 'Nearest Imputer applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -11582,6 +11662,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, False )
 								st.success( 'Iterative Imputer applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -11641,6 +11722,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, False )
 								st.success( 'Simple Imputer Applied' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -11681,6 +11763,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, False )
 								st.success( 'One-Hot Encoder applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -11711,6 +11794,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, False )
 								st.success( 'Ordinal Encoder Applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -11743,6 +11827,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, False )
 								st.success( 'Label Encoder Applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -11755,7 +11840,6 @@ elif mode == 'Regression Models':
 
 							st.success( 'Reset to Working.' )
 					
-					reset_regression_stage( False )
 				
 				with st.expander( 'Target Encoder', expanded=False ):
 					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
@@ -11785,6 +11869,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, False )
 								st.success( 'Target Encoder Applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -11827,6 +11912,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, False )
 								st.success( 'PolynomialFeatures applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -11869,6 +11955,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, False )
 								st.success( 'Binarizer applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -11915,6 +12002,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, False )
 								st.success( 'Label Binarizer Applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -11960,6 +12048,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, False )
 								st.success( 'Multi-Label Binarizer Applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -12012,6 +12101,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, False )
 								st.success( 'TFIDF Transformer Applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -12097,6 +12187,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, False )
 								st.success( 'ColumnTransformer applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -12158,6 +12249,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, True )
 								st.success( 'TFIDF Vectorizer Applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -12203,6 +12295,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, True )
 								st.success( 'Count Vectorizer Applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -12249,6 +12342,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, True )
 								st.success( 'HashVectorizer Applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -12292,6 +12386,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, True )
 								st.success( 'DictVectorizer applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -12332,6 +12427,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, True )
 								st.success( 'FeatureHasher applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -12373,6 +12469,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, True )
 								st.success( 'VarianceThreshold applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -12426,6 +12523,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, True )
 								st.success( 'CCA Applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -12467,6 +12565,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, True )
 								st.success( 'PCA applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -12515,6 +12614,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, True )
 								st.success( 'Select Best Applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -12563,6 +12663,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, True )
 								st.success( 'SelectPercent applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -12615,6 +12716,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, True )
 								st.success( 'SBS applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -12661,6 +12763,7 @@ elif mode == 'Regression Models':
 
 								commit_regression_stage( df_processed, True )
 								st.success( 'RFE applied.' )
+								st.rerun( )
 					
 					# Reset Button
 					with a2:
@@ -12683,6 +12786,19 @@ elif mode == 'Regression Models':
 			blue_divider( )
 			st.markdown( '##### Engineered Data' )
 			render_data_editor( engineered_stage[ 0 ], key='regression_feature_engineered_data', disabled=True )
+			df_chart = engineered_stage[ 0 ][ engineered_stage[ 1 ] ].select_dtypes( include='number' )
+			if not df_chart.empty:
+				chart_feature = st.selectbox( 'Engineered Feature', df_chart.columns,
+					key='regression_engineered_chart_feature' )
+				chart_c1, chart_c2 = st.columns( 2, border=True )
+				with chart_c1:
+					figure = px.histogram( df_chart, x=chart_feature )
+					render_mathy_plotly_chart( figure, 'regression_engineered_distribution',
+						'mathy_regression_engineered_distribution', 'Engineered Feature Distribution', 360 )
+				with chart_c2:
+					figure = px.box( df_chart, y=chart_feature )
+					render_mathy_plotly_chart( figure, 'regression_engineered_box',
+						'mathy_regression_engineered_box', 'Engineered Feature Summary', 360 )
 		active_stage = engineered_stage if engineered_stage is not None else processed_stage
 		if active_stage is None:
 			active_stage = st.session_state.get( 'regression_embedding_baseline' )
@@ -16644,24 +16760,88 @@ elif mode == 'Regression Models':
 		model = st.session_state.get( 'model', None )
 		X_test = st.session_state.get( 'X_test', None )
 		y_test = st.session_state.get( 'y_test', None )
-		
-		if model is None or X_test is None or y_test is None:
+		y_prediction = st.session_state.get( 'y_prediction', None )
+		if model is None or X_test is None or y_test is None or y_prediction is None:
 			st.stop( )
-		
+
+		# ------------------------------------------------------------------
+		# MODEL PERFORMANCE
+		# ------------------------------------------------------------------
+		blue_divider( )
+		st.markdown( '##### Model Performance' )
+		render_data_editor( st.session_state[ 'df_scores' ], key='regression_performance_scores',
+			use_container_width=True, disabled=True )
+		X_train = st.session_state.get( 'X_train' )
+		y_train = st.session_state.get( 'y_train' )
+		if X_train is not None and y_train is not None:
+			training_prediction = model.predict( X_train )
+			model.prediction = y_prediction.copy( )
+			df_profile = pd.DataFrame( [
+				{ 'Partition': partition,
+					'MAE': np.mean( np.abs( actual - predicted ) ),
+					'RMSE': np.sqrt( np.mean( (actual - predicted) ** 2 ) ),
+					'R²': r2_score( actual, predicted ) if len( actual ) > 1 and
+						np.ptp( actual ) > 0 else np.nan }
+				for partition, actual, predicted in ( ('Training', y_train, training_prediction),
+					('Testing', y_test, y_prediction) ) ] )
+			st.markdown( '###### Regression Performance Profile' )
+			metric_columns = st.columns( 3, border=True )
+			for container, metric in zip( metric_columns, [ 'MAE', 'RMSE', 'R²' ] ):
+				with container:
+					figure = px.bar( df_profile, x='Partition', y=metric, color='Partition',
+						color_discrete_sequence=[ '#60A5FA', '#2DD4BF' ], text_auto='.3g' )
+					figure.update_layout( showlegend=False )
+					render_mathy_plotly_chart( figure, f'regression_profile_{metric}',
+						f'mathy_regression_profile_{metric}', metric, 300 )
+
 		# ------------------------------------------------------------------
 		# PREDICTIONS
 		# ------------------------------------------------------------------
 		blue_divider( )
 		st.markdown( '##### Predictions' )
-		y_prediction = model.predict( X_test )
-		df_predictions = pd.DataFrame(
-			{ 'Observed': y_test, 'Predicted': y_prediction, 'Residual': y_test - y_prediction } )
-		
-		st.session_state[ 'y_prediction' ] = y_prediction.copy( )
-		st.session_state[ 'df_predictions' ] = df_predictions.copy( )
-		
-		render_data_editor( df_predictions, use_container_width=True )
-		
+		df_predictions = pd.DataFrame( { 'Observed': y_test, 'Predicted': y_prediction,
+			'Residual': y_test - y_prediction } )
+		render_data_editor( df_predictions, key='regression_predictions_table',
+			use_container_width=True, disabled=True )
+
+		# ------------------------------------------------------------------
+		# RESIDUAL ANALYSIS
+		# ------------------------------------------------------------------
+		blue_divider( )
+		st.markdown( '##### Residual Analysis' )
+		residual_c1, residual_c2 = st.columns( 2, border=True )
+		with residual_c1:
+			figure = px.scatter( df_predictions, x='Predicted', y='Residual' )
+			figure.add_hline( y=0, line_dash='dash' )
+			render_mathy_plotly_chart( figure, 'regression_residual_fitted_chart',
+				'mathy_regression_residual_fitted', 'Residuals vs Fitted', 360 )
+		with residual_c2:
+			figure = px.histogram( df_predictions, x='Residual' )
+			render_mathy_plotly_chart( figure, 'regression_residual_distribution_chart',
+				'mathy_regression_residual_distribution', 'Residual Distribution', 360 )
+		if len( y_test ) > 2 and np.ptp( df_predictions[ 'Residual' ] ) > 0:
+			(theoretical, ordered), (slope, intercept, correlation) = stats.probplot(
+				df_predictions[ 'Residual' ], dist='norm' )
+			figure = go.Figure( go.Scatter( x=theoretical, y=ordered, mode='markers', name='Residuals' ) )
+			figure.add_trace( go.Scatter( x=theoretical, y=slope * theoretical + intercept,
+				mode='lines', name='Reference', line={ 'dash': 'dash' } ) )
+			render_mathy_plotly_chart( figure, 'regression_residual_qq_chart',
+				'mathy_regression_residual_qq', 'Residual Q-Q Plot', 360 )
+		df_errors = df_predictions.assign( Absolute_Error=df_predictions[ 'Residual' ].abs( ) )
+		df_errors = df_errors.sort_values( 'Absolute_Error', ascending=False )
+		st.markdown( '###### Largest Prediction Errors' )
+		render_data_editor( df_errors, key='regression_largest_errors', disabled=True )
+		if X_test.shape[ 1 ] == len( active_features ):
+			error_feature = st.selectbox( 'Error Analysis Feature', active_features,
+				key='regression_error_feature' )
+			df_error_feature = pd.DataFrame( { 'Feature Value': X_test[ :, active_features.index( error_feature ) ],
+				'Residual': df_predictions[ 'Residual' ], 'Observed': y_test, 'Predicted': y_prediction } )
+			figure = px.scatter( df_error_feature, x='Feature Value', y='Residual',
+				hover_data=[ 'Observed', 'Predicted' ], labels={ 'Feature Value': error_feature } )
+			figure.add_hline( y=0, line_dash='dash' )
+			render_mathy_plotly_chart( figure, 'regression_error_feature_chart',
+				'mathy_regression_error_feature', 'Prediction Errors by Feature', 360 )
+
 		# ------------------------------------------------------------------
 		# MODEL DETAILS
 		# ------------------------------------------------------------------
@@ -16693,7 +16873,7 @@ elif mode == 'Regression Models':
 				weights = model.weights
 				if weights is not None:
 					df_weights = pd.DataFrame(
-						{ 'Feature': features, 'Weight': np.asarray( weights ).reshape( -1 ) } )
+						{ 'Feature': active_features, 'Weight': np.asarray( weights ).reshape( -1 ) } )
 					st.caption( 'Coefficients' )
 					render_data_editor( df_weights, use_container_width=True )
 			except Exception:
@@ -16801,11 +16981,12 @@ elif mode == 'Clustering Models':
 		st.caption( f'Inputs: {len( df_original ):,} | Features: {len( df_original.columns ):,}' )
 		col_c1, col_c2 = st.columns( [ 0.5, 0.5 ], border=True )
 		with col_c1:
-			features = st.multiselect( 'Select Features', options=df_working.columns )
+			features = st.multiselect( 'Select Features', options=df_original.columns, key='cluster_features' )
 		
 		with col_c2:
 			target_options = [ c for c in numeric_columns if c not in features ]
-			targets = st.multiselect( 'Select Targets', options=target_options )
+			targets = st.multiselect( 'Select Targets', options=[ column for column in df_original.columns
+				if column not in features ], key='cluster_targets' )
 		
 		sel_b1, sel_b2 = st.columns( [ 0.5, 0.5 ] )
 		with sel_b1:
@@ -16813,10 +16994,10 @@ elif mode == 'Clustering Models':
 					use_container_width=True ):
 				selected_all = features + [ c for c in targets if c not in features ]
 				
-				if selected_all:
-					df_working = df_original[ selected_all ].copy( )
-				else:
-					df_working = df_original.copy( )
+				if not features:
+					st.warning( 'Select at least one clustering feature.' )
+					st.stop( )
+				df_working = df_original[ selected_all ].copy( )
 				
 				df_processed = df_working.copy( )
 				st.session_state[ 'features' ] = features.copy( )
@@ -16828,7 +17009,9 @@ elif mode == 'Clustering Models':
 				st.session_state[ 'cluster_pipeline_engineered' ] = None
 				st.session_state[ 'df_processed' ] = pd.DataFrame( )
 				commit_frame( df_working )
+				clear_clustering_results( )
 				st.success( 'Working Dataset Created!' )
+				st.rerun( )
 		
 		with sel_b2:
 			if st.button( 'Reset To Original', icon='🔁', key='cluster_reset_to_original',
@@ -16842,8 +17025,11 @@ elif mode == 'Clustering Models':
 				st.session_state[ 'cluster_pipeline_processed' ] = None
 				st.session_state[ 'cluster_pipeline_engineered' ] = None
 				st.session_state[ 'df_processed' ] = pd.DataFrame( )
+				st.session_state.pop( 'cluster_embedding_baseline', None )
 				commit_frame( df_working )
+				clear_clustering_results( )
 				st.success( 'Reset to Original' )
+				st.rerun( )
 		
 		blue_divider( )
 		st.markdown( '##### Working Data' )
@@ -16870,8 +17056,6 @@ elif mode == 'Clustering Models':
 				prior = st.session_state.get( 'cluster_pipeline_engineered' )
 				if prior is not None:
 					base = prior
-			else:
-				st.session_state[ 'cluster_pipeline_engineered' ] = None
 			if base is None:
 				base = st.session_state.get( 'cluster_embedding_baseline' )
 			target_names = [ column for column in st.session_state.get( 'targets', [ ] )
@@ -16882,13 +17066,22 @@ elif mode == 'Clustering Models':
 				if any( column not in df_frame.columns for column in previous_targets ):
 					target_names = [ column for column in st.session_state.get( 'targets', [ ] )
 						if column in df_frame.columns ]
+			if base is not None and previous_targets and not target_names:
+				st.error( 'Transformation removed required target/reference columns. The prior stage is preserved.' )
+				st.stop( )
+			if not df_frame.columns.is_unique or not df_frame.index.equals( df_working.index ):
+				st.error( 'Transformation must preserve row alignment and unique column names.' )
+				st.stop( )
+			if not engineered:
+				st.session_state[ 'cluster_pipeline_engineered' ] = None
 			st.session_state[ 'targets' ] = target_names
 			st.session_state[ 'features' ] = [ column for column in df_frame.columns
 				if column not in target_names ]
 			stage_key = 'cluster_pipeline_engineered' if engineered else 'cluster_pipeline_processed'
 			st.session_state[ stage_key ] = (df_frame.copy( ),
 				st.session_state[ 'features' ].copy( ), target_names.copy( ))
-			st.session_state[ 'df_processed' ] = df_frame.copy( )
+			processed = st.session_state.get( 'cluster_pipeline_processed' )
+			st.session_state[ 'df_processed' ] = processed[ 0 ].copy( ) if processed is not None else pd.DataFrame( )
 			commit_frame( df_frame )
 			clear_clustering_results( )
 
@@ -16940,6 +17133,7 @@ elif mode == 'Clustering Models':
 								df_processed[ scale_cols ] = result
 								commit_cluster_stage( df_processed, False )
 								st.success( 'Standard Scaler applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
@@ -16954,7 +17148,7 @@ elif mode == 'Clustering Models':
 				with st.expander( 'Min-Max Scaler', expanded=False ):
 					st.caption( 'Description', width='stretch', text_alignment='left',
 						help=cfg.MINMAX_SCALER )
-					scale_cols = st.multiselect( 'Columns', options=numeric_columns,
+					scale_cols = st.multiselect( 'Columns', options=df_preprocessing.select_dtypes( include='number' ).columns,
 						key='cluster_minmax_scaler_cols' )
 					
 					a1, a2 = st.columns( 2 )
@@ -16968,6 +17162,7 @@ elif mode == 'Clustering Models':
 								df_processed[ scale_cols ] = result
 								commit_cluster_stage( df_processed, False )
 								st.success( 'Min-Max Scaler applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( 'Reset', key='cluster_minmax_scaler_reset',
@@ -16981,7 +17176,7 @@ elif mode == 'Clustering Models':
 				with st.expander( 'Robust Scaler', expanded=False ):
 					st.caption( 'Description', width='stretch', text_alignment='left',
 						help=cfg.ROBUST_SCALER )
-					scale_cols = st.multiselect( 'Columns', options=numeric_columns,
+					scale_cols = st.multiselect( 'Columns', options=df_preprocessing.select_dtypes( include='number' ).columns,
 						key='cluster_robust_scaler_cols' )
 					
 					a1, a2 = st.columns( 2 )
@@ -16995,6 +17190,7 @@ elif mode == 'Clustering Models':
 								df_processed[ scale_cols ] = result
 								commit_cluster_stage( df_processed, False )
 								st.success( 'RobustScaler applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_robust_scaler_reset',
@@ -17008,7 +17204,7 @@ elif mode == 'Clustering Models':
 				with st.expander( 'Normal Scaler', expanded=False ):
 					st.caption( 'Description', width='stretch', text_alignment='left',
 						help=cfg.NORMAL_SCALER )
-					scale_cols = st.multiselect( 'Columns', options=numeric_columns,
+					scale_cols = st.multiselect( 'Columns', options=df_preprocessing.select_dtypes( include='number' ).columns,
 						key='cluster_normal_scaler_cols' )
 					
 					norm = st.selectbox( 'Norm', options=[ 'l1', 'l2', 'max' ], index=1,
@@ -17026,6 +17222,7 @@ elif mode == 'Clustering Models':
 								df_processed[ scale_cols ] = result
 								commit_cluster_stage( df_processed, False )
 								st.success( 'NormalScaler applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_normal_scaler_reset',
@@ -17039,7 +17236,7 @@ elif mode == 'Clustering Models':
 				with st.expander( 'Max-Absolute Scaler', expanded=False ):
 					st.caption( 'Description', width='stretch', text_alignment='left',
 						help=cfg.MAXABS_SCALER )
-					scale_cols = st.multiselect( 'Columns', options=numeric_columns,
+					scale_cols = st.multiselect( 'Columns', options=df_preprocessing.select_dtypes( include='number' ).columns,
 						key='cluster_maxabs_scaler_cols' )
 					
 					a1, a2 = st.columns( 2 )
@@ -17053,6 +17250,7 @@ elif mode == 'Clustering Models':
 								df_processed[ scale_cols ] = result
 								commit_cluster_stage( df_processed, False )
 								st.success( 'MaxAbsScaler applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_maxabs_scaler_reset',
@@ -17068,7 +17266,7 @@ elif mode == 'Clustering Models':
 				with st.expander( 'Mean Imputer', expanded=False ):
 					st.caption( 'Description', width='stretch', text_alignment='left',
 						help=cfg.MEAN_IMPUTER )
-					impute_cols = st.multiselect( 'Columns', options=numeric_columns,
+					impute_cols = st.multiselect( 'Columns', options=df_preprocessing.select_dtypes( include='number' ).columns,
 						key='cluster_mean_imputer_cols' )
 					
 					add_indicator = st.checkbox( 'Add Indicator Columns', value=False,
@@ -17088,6 +17286,7 @@ elif mode == 'Clustering Models':
 								
 								commit_cluster_stage( df_processed, False )
 								st.success( 'MeanImputer applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_mean_imputer_reset',
@@ -17101,7 +17300,7 @@ elif mode == 'Clustering Models':
 				with st.expander( 'Nearest Neighbor Imputer', expanded=False ):
 					st.caption( 'Description', width='stretch', text_alignment='left',
 						help=cfg.NEAREST_NEIGHBOR_IMPUTER )
-					impute_cols = st.multiselect( 'Columns', options=numeric_columns,
+					impute_cols = st.multiselect( 'Columns', options=df_preprocessing.select_dtypes( include='number' ).columns,
 						key='cluster_nearest_imputer_cols' )
 					
 					neighbors = st.number_input( 'Neighbors', min_value=1, value=5, step=1,
@@ -17121,6 +17320,7 @@ elif mode == 'Clustering Models':
 								
 								commit_cluster_stage( df_processed, False )
 								st.success( 'Nearest Imputer applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
@@ -17135,7 +17335,7 @@ elif mode == 'Clustering Models':
 				with st.expander( 'Iterative Imputer', expanded=False ):
 					st.caption( 'Description', width='stretch', text_alignment='left',
 						help=cfg.ITERATIVE_IMPUTER )
-					impute_cols = st.multiselect( 'Columns', options=numeric_columns,
+					impute_cols = st.multiselect( 'Columns', options=df_preprocessing.select_dtypes( include='number' ).columns,
 						key='cluster_iterative_imputer_cols' )
 					
 					max_iter = st.number_input( 'Max Iterations', min_value=1, value=10, step=1,
@@ -17157,6 +17357,7 @@ elif mode == 'Clustering Models':
 									'iterative_imputer' )
 								commit_cluster_stage( df_processed, False )
 								st.success( 'Iterative Imputer applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
@@ -17170,7 +17371,7 @@ elif mode == 'Clustering Models':
 				with st.expander( 'Simple Imputer', expanded=False ):
 					st.caption( 'Description', width='stretch', text_alignment='left',
 						help=cfg.SIMPLE_IMPUTER )
-					impute_cols = st.multiselect( 'Columns', options=numeric_columns,
+					impute_cols = st.multiselect( 'Columns', options=df_preprocessing.select_dtypes( include='number' ).columns,
 						key='cluster_simple_imputer_cols' )
 					
 					strategy = st.selectbox( 'Strategy',
@@ -17212,6 +17413,7 @@ elif mode == 'Clustering Models':
 								
 								commit_cluster_stage( df_processed, False )
 								st.success( 'Simple Imputer Applied' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_simple_imputer_reset',
@@ -17228,7 +17430,7 @@ elif mode == 'Clustering Models':
 				with st.expander( 'One-Hot Encoder', expanded=False ):
 					st.caption( 'Description', width='stretch', text_alignment='left',
 						help=cfg.ONEHOT_ENCODER )
-					encode_cols = st.multiselect( 'Columns', options=features,
+					encode_cols = st.multiselect( 'Columns', options=df_preprocessing.columns,
 						key='cluster_onehot_cols' )
 					
 					sparse = st.checkbox( 'Sparse Output', value=False,
@@ -17250,6 +17452,7 @@ elif mode == 'Clustering Models':
 									'onehot' )
 								commit_cluster_stage( df_processed, False )
 								st.success( 'OneHotEncoder applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_onehot_reset',
@@ -17263,7 +17466,7 @@ elif mode == 'Clustering Models':
 				with st.expander( 'Ordinal Encoder', expanded=False ):
 					st.caption( 'Description', width='stretch', text_alignment='left',
 						help=cfg.ORDINAL_ENCODER )
-					encode_cols = st.multiselect( 'Columns', options=categorical_columns,
+					encode_cols = st.multiselect( 'Columns', options=df_preprocessing.select_dtypes( exclude='number' ).columns,
 						key='cluster_ordinal_cols' )
 					
 					a1, a2 = st.columns( 2 )
@@ -17277,6 +17480,7 @@ elif mode == 'Clustering Models':
 								df_processed[ encode_cols ] = result
 								commit_cluster_stage( df_processed, False )
 								st.success( 'Ordinal Encoder Applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_ordinal_reset',
@@ -17290,7 +17494,7 @@ elif mode == 'Clustering Models':
 				with st.expander( 'Label Encoder', expanded=False ):
 					st.caption( 'Description', width='stretch', text_alignment='left',
 						help=cfg.LABEL_ENCODER )
-					target_col = st.selectbox( 'Column', options=categorical_columns,
+					target_col = st.selectbox( 'Column', options=df_preprocessing.select_dtypes( exclude='number' ).columns,
 						key='cluster_label_encoder_col' )
 					
 					a1, a2 = st.columns( 2 )
@@ -17305,6 +17509,7 @@ elif mode == 'Clustering Models':
 								df_processed[ target_col ] = result
 								commit_cluster_stage( df_processed, False )
 								st.success( 'Label Encoder Applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_label_encoder_reset',
@@ -17319,9 +17524,9 @@ elif mode == 'Clustering Models':
 					st.caption( 'Description', width='stretch', text_alignment='left',
 						help=cfg.TARGET_ENCODER )
 					encode_cols = st.multiselect( 'Categorical Feature Columns',
-						options=categorical_columns, key='cluster_target_encoder_cols' )
+						options=df_preprocessing.select_dtypes( exclude='number' ).columns, key='cluster_target_encoder_cols' )
 					
-					target_col = st.selectbox( 'Target Column', options=categorical_columns,
+					target_col = st.selectbox( 'Target Column', options=df_preprocessing.select_dtypes( exclude='number' ).columns,
 						key='cluster_target_encoder_target_col' )
 					
 					a1, a2 = st.columns( 2 )
@@ -17340,6 +17545,7 @@ elif mode == 'Clustering Models':
 								
 								commit_cluster_stage( df_processed, False )
 								st.success( 'Target Encoder Applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_target_encoder_reset',
@@ -17353,7 +17559,7 @@ elif mode == 'Clustering Models':
 				with st.expander( 'Polynomial Features', expanded=False ):
 					st.caption( 'Description', width='stretch', text_alignment='left',
 						help=cfg.POLYNOMIAL_FEATURES )
-					poly_cols = st.multiselect( 'Columns', options=numeric_columns,
+					poly_cols = st.multiselect( 'Columns', options=df_preprocessing.select_dtypes( include='number' ).columns,
 						key='cluster_polynomial_cols' )
 					
 					degree = st.slider( 'Degree', min_value=2, max_value=4, value=2,
@@ -17380,6 +17586,7 @@ elif mode == 'Clustering Models':
 								
 								commit_cluster_stage( df_processed, False )
 								st.success( 'PolynomialFeatures applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_polynomial_reset',
@@ -17412,7 +17619,7 @@ elif mode == 'Clustering Models':
 			with st.expander( label='Feature Extration', icon='⛏️', key='cluster_extractors' ):
 				
 				with st.expander( 'TF-IDF Vectorizer', expanded=False ):
-					text_cols = st.multiselect( 'Text Columns', options=categorical_columns,
+					text_cols = st.multiselect( 'Text Columns', options=df_engineering.select_dtypes( exclude='number' ).columns,
 						key='cluster_tfidf_vectorizer_cols' )
 					
 					ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
@@ -17439,6 +17646,7 @@ elif mode == 'Clustering Models':
 								
 								commit_cluster_stage( df_processed, True )
 								st.success( 'TFIDF Vectorizer Applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
@@ -17451,7 +17659,7 @@ elif mode == 'Clustering Models':
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Count Vectorizer', expanded=False ):
-					text_cols = st.multiselect( 'Text Columns', options=categorical_columns,
+					text_cols = st.multiselect( 'Text Columns', options=df_engineering.select_dtypes( exclude='number' ).columns,
 						key='cluster_count_vectorizer_cols' )
 					
 					ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
@@ -17478,6 +17686,7 @@ elif mode == 'Clustering Models':
 								
 								commit_cluster_stage( df_processed, True )
 								st.success( 'Count Vectorizer Applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
@@ -17490,7 +17699,7 @@ elif mode == 'Clustering Models':
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Hash Vectorizer', expanded=False ):
-					text_cols = st.multiselect( 'Text Columns', options=categorical_columns,
+					text_cols = st.multiselect( 'Text Columns', options=df_engineering.select_dtypes( exclude='number' ).columns,
 						key='cluster_hash_vectorizer_cols' )
 					
 					n_features = st.number_input( 'Number of Features', min_value=8, value=1024,
@@ -17519,6 +17728,7 @@ elif mode == 'Clustering Models':
 									transformer, 'hash_vectorizer' )
 								commit_cluster_stage( df_processed, True )
 								st.success( 'HashVectorizer Applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
@@ -17531,7 +17741,7 @@ elif mode == 'Clustering Models':
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Dictionary Vectorizer', expanded=False ):
-					dict_cols = st.multiselect( 'Columns', options=categorical_columns,
+					dict_cols = st.multiselect( 'Columns', options=df_engineering.select_dtypes( exclude='number' ).columns,
 						key='cluster_dict_vectorizer_cols' )
 					
 					separator = st.text_input( 'Separator', value='=',
@@ -17559,6 +17769,7 @@ elif mode == 'Clustering Models':
 								
 								commit_cluster_stage( df_processed, True )
 								st.success( 'DictVectorizer applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
@@ -17571,7 +17782,7 @@ elif mode == 'Clustering Models':
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Feature Hasher', expanded=False ):
-					hash_cols = st.multiselect( 'Columns', options=categorical_columns,
+					hash_cols = st.multiselect( 'Columns', options=df_engineering.select_dtypes( exclude='number' ).columns,
 						key='cluster_feature_hasher_cols' )
 					
 					n_features = st.number_input( 'Number of Features', min_value=8, value=1024,
@@ -17594,6 +17805,7 @@ elif mode == 'Clustering Models':
 									transformer, 'feature_hasher' )
 								commit_cluster_stage( df_processed, True )
 								st.success( 'FeatureHasher applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_feature_hasher_reset',
@@ -17608,7 +17820,7 @@ elif mode == 'Clustering Models':
 					key='cluster_selectors' ):
 				
 				with st.expander( 'Variance Threshold', expanded=False ):
-					select_cols = st.multiselect( 'Columns', options=numeric_columns,
+					select_cols = st.multiselect( 'Columns', options=df_engineering.select_dtypes( include='number' ).columns,
 						key='cluster_variance_threshold_cols' )
 					
 					threshold = st.number_input( 'Threshold', min_value=0.0, value=0.0, step=0.01,
@@ -17629,6 +17841,7 @@ elif mode == 'Clustering Models':
 								
 								commit_cluster_stage( df_processed, True )
 								st.success( 'VarianceThreshold applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
@@ -17640,10 +17853,10 @@ elif mode == 'Clustering Models':
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Select-Best', expanded=False ):
-					X_cols = st.multiselect( 'Feature Columns', options=numeric_columns,
+					X_cols = st.multiselect( 'Feature Columns', options=df_engineering.select_dtypes( include='number' ).columns,
 						key='cluster_selectbest_x_cols' )
 					
-					target_col = st.selectbox( 'Target Column', options=categorical_columns,
+					target_col = st.selectbox( 'Target Column', options=df_engineering.select_dtypes( exclude='number' ).columns,
 						key='cluster_selectbest_target_col' )
 					
 					score_name = st.selectbox( 'Score Function',
@@ -17672,6 +17885,7 @@ elif mode == 'Clustering Models':
 									'select_best' )
 								commit_cluster_stage( df_processed, True )
 								st.success( 'Select Best Applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_selectbest_reset',
@@ -17683,10 +17897,10 @@ elif mode == 'Clustering Models':
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Select-Percent', expanded=False ):
-					X_cols = st.multiselect( 'Feature Columns', options=numeric_columns,
+					X_cols = st.multiselect( 'Feature Columns', options=df_engineering.select_dtypes( include='number' ).columns,
 						key='cluster_selectpercent_x_cols' )
 					
-					target_col = st.selectbox( 'Target Column', options=categorical_columns,
+					target_col = st.selectbox( 'Target Column', options=df_engineering.select_dtypes( exclude='number' ).columns,
 						key='cluster_selectpercent_target_col' )
 					
 					score_name = st.selectbox( 'Score Function',
@@ -17715,6 +17929,7 @@ elif mode == 'Clustering Models':
 									'select_percent' )
 								commit_cluster_stage( df_processed, True )
 								st.success( 'SelectPercent applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_selectpercent_reset',
@@ -17726,10 +17941,10 @@ elif mode == 'Clustering Models':
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Sequential Back Selection', expanded=False ):
-					X_cols = st.multiselect( 'Feature Columns', options=numeric_columns,
+					X_cols = st.multiselect( 'Feature Columns', options=df_engineering.select_dtypes( include='number' ).columns,
 						key='cluster_sbs_x_cols' )
 					
-					target_col = st.selectbox( 'Target Column', options=categorical_columns,
+					target_col = st.selectbox( 'Target Column', options=df_engineering.select_dtypes( exclude='number' ).columns,
 						key='cluster_sbs_target_col' )
 					
 					k_features = st.number_input( 'Features To Retain', min_value=1, value=1,
@@ -17766,6 +17981,7 @@ elif mode == 'Clustering Models':
 								
 								commit_cluster_stage( df_processed, True )
 								st.success( 'SBS applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_sbs_reset',
@@ -17777,10 +17993,10 @@ elif mode == 'Clustering Models':
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Recursive Feature Elimination', expanded=False ):
-					X_cols = st.multiselect( 'Feature Columns', options=numeric_columns,
+					X_cols = st.multiselect( 'Feature Columns', options=df_engineering.select_dtypes( include='number' ).columns,
 						key='cluster_rfe_x_cols' )
 					
-					target_col = st.selectbox( 'Target Column', options=categorical_columns,
+					target_col = st.selectbox( 'Target Column', options=df_engineering.select_dtypes( exclude='number' ).columns,
 						key='cluster_rfe_target_col' )
 					
 					k_features = st.number_input( 'Features To Retain', min_value=1, value=1,
@@ -17812,6 +18028,7 @@ elif mode == 'Clustering Models':
 									'rfe' )
 								commit_cluster_stage( df_processed, True )
 								st.success( 'RFE applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_rfe_reset',
@@ -17828,10 +18045,10 @@ elif mode == 'Clustering Models':
 					key='cluster_projectors' ):
 				
 				with st.expander( 'Canonical Correlation Analysis', expanded=False ):
-					X_cols = st.multiselect( 'Predictor Columns', options=numeric_columns,
+					X_cols = st.multiselect( 'Predictor Columns', options=df_engineering.select_dtypes( include='number' ).columns,
 						key='cluster_cca_x_cols' )
 					
-					y_cols = st.multiselect( 'Target Columns', options=numeric_columns,
+					y_cols = st.multiselect( 'Target Columns', options=df_engineering.select_dtypes( include='number' ).columns,
 						key='cluster_cca_y_cols' )
 					
 					n_components = st.number_input( 'Components', min_value=1, value=2, step=1,
@@ -17865,6 +18082,7 @@ elif mode == 'Clustering Models':
 
 								commit_cluster_stage( df_processed, True )
 								st.success( 'CCA Applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_cca_reset',
@@ -17876,7 +18094,7 @@ elif mode == 'Clustering Models':
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Principle Component Analysis', expanded=False ):
-					select_cols = st.multiselect( 'Columns', options=numeric_columns,
+					select_cols = st.multiselect( 'Columns', options=df_engineering.select_dtypes( include='number' ).columns,
 						key='cluster_pca_cols' )
 					
 					n_components = st.number_input( 'Components', min_value=1, value=2, step=1,
@@ -17901,6 +18119,7 @@ elif mode == 'Clustering Models':
 									'pca' )
 								commit_cluster_stage( df_processed, True )
 								st.success( 'PCA applied.' )
+								st.rerun( )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_pca_reset',
@@ -17922,6 +18141,19 @@ elif mode == 'Clustering Models':
 			blue_divider( )
 			st.markdown( '##### Engineered Data' )
 			render_data_editor( engineered_stage[ 0 ], key='cluster_feature_engineered_data', disabled=True )
+			df_chart = engineered_stage[ 0 ][ engineered_stage[ 1 ] ].select_dtypes( include='number' )
+			if not df_chart.empty:
+				chart_feature = st.selectbox( 'Engineered Feature', df_chart.columns,
+					key='cluster_engineered_chart_feature' )
+				chart_c1, chart_c2 = st.columns( 2, border=True )
+				with chart_c1:
+					figure = px.histogram( df_chart, x=chart_feature )
+					render_mathy_plotly_chart( figure, 'cluster_engineered_distribution',
+						'mathy_cluster_engineered_distribution', 'Engineered Feature Distribution', 360 )
+				with chart_c2:
+					figure = px.box( df_chart, y=chart_feature )
+					render_mathy_plotly_chart( figure, 'cluster_engineered_box',
+						'mathy_cluster_engineered_box', 'Engineered Feature Summary', 360 )
 		active_stage = engineered_stage if engineered_stage is not None else processed_stage
 		if active_stage is None:
 			active_stage = st.session_state.get( 'cluster_embedding_baseline' )
@@ -17940,11 +18172,7 @@ elif mode == 'Clustering Models':
 			feature in df_processed.columns and pd.api.types.is_numeric_dtype(
 				df_processed[ feature ] ) ]
 		
-		if not active_features:
-			active_features = [ column for column in df_processed.columns if
-				pd.api.types.is_numeric_dtype(
-					df_processed[ column ] ) and column not in st.session_state.get( 'targets',
-					[ ] ) ]
+		
 		
 		if not active_features:
 			st.warning( '⚠️ Clustering requires at least one processed numeric feature column.' )
@@ -18186,13 +18414,15 @@ elif mode == 'Clustering Models':
 			blue_divider( )
 			st.subheader( 'Cluster Visualization' )
 			if df_results is not None and not df_results.empty:
-				if len( feature_columns ) == 2:
-					figure = create_cluster_figure( df_results, feature_columns,
-						'Cluster Assignments', df_centroids )
-					render_mathy_plotly_chart( figure, 'cluster_kmeans_assignment_chart',
-						'mathy_kmeans_clusters', 'Cluster Assignments', 560 )
-				else:
-					st.info( 'Visualization limited to two features.' )
+				plot_x = st.selectbox( 'X Feature', feature_columns, key='cluster_kmeans_assignment_chart_x' )
+				plot_y = st.selectbox( 'Y Feature', feature_columns, index=min( 1, len( feature_columns ) - 1 ),
+					key='cluster_kmeans_assignment_chart_y' )
+				plot_features = [ plot_x, plot_y ] if plot_x != plot_y else [ plot_x ]
+				figure = create_cluster_figure( df_results, plot_features,
+					'Cluster Assignments', df_centroids )
+				render_mathy_plotly_chart( figure, 'cluster_kmeans_assignment_chart',
+					'mathy_kmeans_clusters', 'Cluster Assignments', 560 )
+				render_cluster_diagnostics( df_results, feature_columns, 'cluster_kmeans' )
 			else:
 				st.info( 'Run clustering to view the scatter plot.' )
 			
@@ -18384,13 +18614,15 @@ elif mode == 'Clustering Models':
 			st.subheader( 'Cluster Visualization' )
 			
 			if not df_results.empty:
-				if len( feature_columns ) == 2:
-					figure = create_cluster_figure( df_results, feature_columns,
-						'DBSCAN Cluster Assignments' )
-					render_mathy_plotly_chart( figure, 'cluster_dbscan_assignment_chart',
-						'mathy_dbscan_clusters', 'DBSCAN Cluster Assignments', 560 )
-				else:
-					st.info( 'Visualization limited to two features.' )
+				plot_x = st.selectbox( 'X Feature', feature_columns, key='cluster_dbscan_assignment_chart_x' )
+				plot_y = st.selectbox( 'Y Feature', feature_columns, index=min( 1, len( feature_columns ) - 1 ),
+					key='cluster_dbscan_assignment_chart_y' )
+				plot_features = [ plot_x, plot_y ] if plot_x != plot_y else [ plot_x ]
+				figure = create_cluster_figure( df_results, plot_features,
+					'DBSCAN Cluster Assignments' )
+				render_mathy_plotly_chart( figure, 'cluster_dbscan_assignment_chart',
+					'mathy_dbscan_clusters', 'DBSCAN Cluster Assignments', 560 )
+				render_cluster_diagnostics( df_results, feature_columns, 'cluster_dbscan' )
 			else:
 				st.info( 'Run DBSCAN to view the scatter plot.' )
 		
@@ -18615,13 +18847,15 @@ elif mode == 'Clustering Models':
 			st.subheader( 'Cluster Visualization' )
 			
 			if not df_results.empty:
-				if len( feature_columns ) == 2:
-					figure = create_cluster_figure( df_results, feature_columns,
-						'Agglomerative Cluster Assignments' )
-					render_mathy_plotly_chart( figure, 'cluster_agglomerative_assignment_chart',
-						'mathy_agglomerative_clusters', 'Agglomerative Cluster Assignments', 560 )
-				else:
-					st.info( 'Visualization limited to two features.' )
+				plot_x = st.selectbox( 'X Feature', feature_columns, key='cluster_agglomerative_assignment_chart_x' )
+				plot_y = st.selectbox( 'Y Feature', feature_columns, index=min( 1, len( feature_columns ) - 1 ),
+					key='cluster_agglomerative_assignment_chart_y' )
+				plot_features = [ plot_x, plot_y ] if plot_x != plot_y else [ plot_x ]
+				figure = create_cluster_figure( df_results, plot_features,
+					'Agglomerative Cluster Assignments' )
+				render_mathy_plotly_chart( figure, 'cluster_agglomerative_assignment_chart',
+					'mathy_agglomerative_clusters', 'Agglomerative Cluster Assignments', 560 )
+				render_cluster_diagnostics( df_results, feature_columns, 'cluster_agglomerative' )
 			else:
 				st.info( 'Run Agglomerative Clustering to view the scatter plot.' )
 		
@@ -18899,13 +19133,15 @@ elif mode == 'Clustering Models':
 			st.subheader( 'Cluster Visualization' )
 			
 			if not df_results.empty:
-				if len( feature_columns ) == 2:
-					figure = create_cluster_figure( df_results, feature_columns,
-						'Spectral Cluster Assignments' )
-					render_mathy_plotly_chart( figure, 'cluster_spectral_assignment_chart',
-						'mathy_spectral_clusters', 'Spectral Cluster Assignments', 560 )
-				else:
-					st.info( 'Visualization limited to two features.' )
+				plot_x = st.selectbox( 'X Feature', feature_columns, key='cluster_spectral_assignment_chart_x' )
+				plot_y = st.selectbox( 'Y Feature', feature_columns, index=min( 1, len( feature_columns ) - 1 ),
+					key='cluster_spectral_assignment_chart_y' )
+				plot_features = [ plot_x, plot_y ] if plot_x != plot_y else [ plot_x ]
+				figure = create_cluster_figure( df_results, plot_features,
+					'Spectral Cluster Assignments' )
+				render_mathy_plotly_chart( figure, 'cluster_spectral_assignment_chart',
+					'mathy_spectral_clusters', 'Spectral Cluster Assignments', 560 )
+				render_cluster_diagnostics( df_results, feature_columns, 'cluster_spectral' )
 			else:
 				st.info( 'Run Spectral Clustering to view the scatter plot.' )
 		
@@ -19174,13 +19410,15 @@ elif mode == 'Clustering Models':
 			st.subheader( 'Cluster Visualization' )
 			
 			if not df_results.empty:
-				if len( feature_columns ) == 2:
-					figure = create_cluster_figure( df_results, feature_columns,
-						'OPTICS Cluster Assignments' )
-					render_mathy_plotly_chart( figure, 'cluster_optics_assignment_chart',
-						'mathy_optics_clusters', 'OPTICS Cluster Assignments', 560 )
-				else:
-					st.info( 'Visualization limited to two features.' )
+				plot_x = st.selectbox( 'X Feature', feature_columns, key='cluster_optics_assignment_chart_x' )
+				plot_y = st.selectbox( 'Y Feature', feature_columns, index=min( 1, len( feature_columns ) - 1 ),
+					key='cluster_optics_assignment_chart_y' )
+				plot_features = [ plot_x, plot_y ] if plot_x != plot_y else [ plot_x ]
+				figure = create_cluster_figure( df_results, plot_features,
+					'OPTICS Cluster Assignments' )
+				render_mathy_plotly_chart( figure, 'cluster_optics_assignment_chart',
+					'mathy_optics_clusters', 'OPTICS Cluster Assignments', 560 )
+				render_cluster_diagnostics( df_results, feature_columns, 'cluster_optics' )
 			else:
 				st.info( 'Run OPTICS Clustering to view the scatter plot.' )
 		
@@ -19369,13 +19607,15 @@ elif mode == 'Clustering Models':
 			st.subheader( 'Cluster Visualization' )
 			
 			if not df_results.empty:
-				if len( feature_columns ) == 2:
-					figure = create_cluster_figure( df_results, feature_columns,
-						'Mean Shift Cluster Assignments', df_centroids )
-					render_mathy_plotly_chart( figure, 'cluster_mean_shift_assignment_chart',
-						'mathy_mean_shift_clusters', 'Mean Shift Cluster Assignments', 560 )
-				else:
-					st.info( 'Visualization limited to two features.' )
+				plot_x = st.selectbox( 'X Feature', feature_columns, key='cluster_mean_shift_assignment_chart_x' )
+				plot_y = st.selectbox( 'Y Feature', feature_columns, index=min( 1, len( feature_columns ) - 1 ),
+					key='cluster_mean_shift_assignment_chart_y' )
+				plot_features = [ plot_x, plot_y ] if plot_x != plot_y else [ plot_x ]
+				figure = create_cluster_figure( df_results, plot_features,
+					'Mean Shift Cluster Assignments', df_centroids )
+				render_mathy_plotly_chart( figure, 'cluster_mean_shift_assignment_chart',
+					'mathy_mean_shift_clusters', 'Mean Shift Cluster Assignments', 560 )
+				render_cluster_diagnostics( df_results, feature_columns, 'cluster_mean_shift' )
 			else:
 				st.info( 'Run Mean Shift Clustering to view the scatter plot.' )
 		
@@ -19562,13 +19802,15 @@ elif mode == 'Clustering Models':
 			st.subheader( 'Cluster Visualization' )
 			
 			if not df_results.empty:
-				if len( feature_columns ) == 2:
-					figure = create_cluster_figure( df_results, feature_columns,
-						'Affinity Propagation Cluster Assignments', df_centroids, 'Exemplars' )
-					render_mathy_plotly_chart( figure, 'cluster_affinity_assignment_chart',
-						'mathy_affinity_clusters', 'Affinity Propagation Cluster Assignments', 560 )
-				else:
-					st.info( 'Visualization limited to two features.' )
+				plot_x = st.selectbox( 'X Feature', feature_columns, key='cluster_affinity_assignment_chart_x' )
+				plot_y = st.selectbox( 'Y Feature', feature_columns, index=min( 1, len( feature_columns ) - 1 ),
+					key='cluster_affinity_assignment_chart_y' )
+				plot_features = [ plot_x, plot_y ] if plot_x != plot_y else [ plot_x ]
+				figure = create_cluster_figure( df_results, plot_features,
+					'Affinity Propagation Cluster Assignments', df_centroids, 'Exemplars' )
+				render_mathy_plotly_chart( figure, 'cluster_affinity_assignment_chart',
+					'mathy_affinity_clusters', 'Affinity Propagation Cluster Assignments', 560 )
+				render_cluster_diagnostics( df_results, feature_columns, 'cluster_affinity' )
 			else:
 				st.info( 'Run Affinity Propagation to view the scatter plot.' )
 		
@@ -19759,13 +20001,15 @@ elif mode == 'Clustering Models':
 			st.subheader( 'Cluster Visualization' )
 			
 			if not df_results.empty:
-				if len( feature_columns ) == 2:
-					figure = create_cluster_figure( df_results, feature_columns,
-						'Birch Cluster Assignments', df_centroids, 'Subcluster Centers' )
-					render_mathy_plotly_chart( figure, 'cluster_birch_assignment_chart',
-						'mathy_birch_clusters', 'Birch Cluster Assignments', 560 )
-				else:
-					st.info( 'Visualization limited to two features.' )
+				plot_x = st.selectbox( 'X Feature', feature_columns, key='cluster_birch_assignment_chart_x' )
+				plot_y = st.selectbox( 'Y Feature', feature_columns, index=min( 1, len( feature_columns ) - 1 ),
+					key='cluster_birch_assignment_chart_y' )
+				plot_features = [ plot_x, plot_y ] if plot_x != plot_y else [ plot_x ]
+				figure = create_cluster_figure( df_results, plot_features,
+					'Birch Cluster Assignments', df_centroids, 'Subcluster Centers' )
+				render_mathy_plotly_chart( figure, 'cluster_birch_assignment_chart',
+					'mathy_birch_clusters', 'Birch Cluster Assignments', 560 )
+				render_cluster_diagnostics( df_results, feature_columns, 'cluster_birch' )
 			else:
 				st.info( 'Run Birch Clustering to view the scatter plot.' )
 
@@ -19827,6 +20071,8 @@ elif mode == 'Time-Series Models':
 				key='timeseries_time_column' )
 		shape_signature = (timeseries_source_signature, series_col, time_col)
 		if st.session_state.get( 'timeseries_shape_signature' ) != shape_signature:
+			st.session_state.pop( 'timeseries_applied_transform', None )
+			st.session_state.pop( 'timeseries_applied_lag', None )
 			st.session_state.pop( 'timeseries_working_data', None )
 			st.session_state.pop( 'timeseries_processed_data', None )
 			st.session_state.pop( 'timeseries_engineered_data', None )
@@ -19961,6 +20207,14 @@ elif mode == 'Time-Series Models':
 		if df_processed is not None:
 			st.caption( f"Forecasts are reported on the applied {st.session_state.get( 'timeseries_applied_transform', 'None' )} scale." )
 		blue_divider( )
+		validation_enabled = st.checkbox( 'Evaluate chronological holdout', value=False,
+			key='timeseries_holdout_enabled' )
+		validation_size = st.slider( 'Holdout Observations (%)', 10, 40, 20,
+			key='timeseries_holdout_percent', disabled=not validation_enabled )
+		validation_count = max( 1, len( series ) * validation_size // 100 ) if validation_enabled else 0
+		st.caption( f'Historical validation: {len( series ) - validation_count} training / '
+			f'{validation_count} testing observations. Production forecasts use the complete series.' )
+
 		st.markdown( '##### Model Training' )
 
 		# ------------------------------------------------------------------
@@ -20012,8 +20266,24 @@ elif mode == 'Time-Series Models':
 					
 					model = LaggingSeries( lag=lag_linear_order )
 					start_time = time.time( )
+					validation_frame = pd.DataFrame( )
+					validation_metrics = { }
+					if validation_enabled:
+						try:
+							model.fit( series[ :-validation_count ] )
+							validation_prediction = model.predict( n_steps=validation_count )
+							validation_actual = series[ -validation_count: ]
+							validation_residual = validation_actual - validation_prediction
+							validation_frame = pd.DataFrame( { 'Observed': validation_actual,
+								'Predicted': validation_prediction, 'Residual': validation_residual },
+								index=series_values.index[ -validation_count: ] )
+							validation_metrics = { 'Holdout MAE': np.mean( np.abs( validation_residual ) ),
+								'Holdout RMSE': np.sqrt( np.mean( validation_residual ** 2 ) ) }
+						except Exception as ex:
+							st.warning( f'Chronological validation unavailable: {ex}' )
 					model.fit( series )
-					metrics = model.analyze( )
+					metrics = { f'In-sample {key}': value for key, value in model.analyze( ).items( ) }
+					metrics.update( validation_metrics )
 					forecast = model.predict( n_steps=lag_linear_horizon )
 					elapsed_seconds = time.time( ) - start_time
 					df_metrics = pd.DataFrame(
@@ -20025,16 +20295,22 @@ elif mode == 'Time-Series Models':
 							'Value': round( elapsed_seconds, 4 ) } ] ) ], ignore_index=True )
 					
 					forecast_index = np.arange( len( series ), len( series ) + len( forecast ) )
+					if isinstance( series_values.index, pd.DatetimeIndex ) and len( series_values ) > 2:
+						frequency = pd.infer_freq( series_values.index )
+						if frequency is not None:
+							forecast_index = pd.date_range( start=series_values.index[ -1 ],
+								periods=len( forecast ) + 1, freq=frequency )[ 1: ]
 					df_results = pd.DataFrame( { 'Period': forecast_index,
 						'Forecast': np.asarray( forecast, dtype=float ) } )
 					
-					lag_linear_signature = (series_col, len( series ), series_signature,
+					lag_linear_signature = (series_col, len( series ), series_signature, validation_count,
 						lag_linear_order, lag_linear_horizon)
 					
 					st.session_state[ 'timeseries_lag_linear_model' ] = model
 					st.session_state[ 'timeseries_lag_linear_forecast' ] = np.asarray( forecast,
 						dtype=float )
 					st.session_state[ 'timeseries_lag_linear_metrics' ] = df_metrics.copy( )
+					st.session_state[ 'timeseries_lag_linear_validation' ] = validation_frame.copy( )
 					st.session_state[ 'timeseries_lag_linear_results' ] = df_results.copy( )
 					st.session_state[ 'timeseries_lag_linear_signature' ] = lag_linear_signature
 					st.success( 'Lagged Linear Regression forecasting complete.' )
@@ -20047,7 +20323,7 @@ elif mode == 'Time-Series Models':
 					st.error( f'Lagged Linear Regression failed: {ex}' )
 			
 			lag_linear_signature = st.session_state.get( 'timeseries_lag_linear_signature', None )
-			current_lag_linear_signature = (series_col, len( series ), series_signature,
+			current_lag_linear_signature = (series_col, len( series ), series_signature, validation_count,
 				lag_linear_order, lag_linear_horizon)
 			
 			if lag_linear_signature == current_lag_linear_signature:
@@ -20071,6 +20347,27 @@ elif mode == 'Time-Series Models':
 			if not df_metrics.empty:
 				render_data_editor( df_metrics, use_container_width=True, hide_index=True,
 					disabled=True )
+				df_validation = st.session_state.get( 'timeseries_lag_linear_validation', pd.DataFrame( ) )
+				if validation_enabled and not df_validation.empty:
+					st.caption( 'Chronological Holdout Predictions' )
+					render_data_editor( df_validation, key='timeseries_lag_linear_validation_table',
+						disabled=True )
+					figure = px.line( df_validation, y=[ 'Observed', 'Predicted' ] )
+					render_mathy_plotly_chart( figure, 'timeseries_lag_linear_validation_chart',
+						'mathy_lag_linear_validation', 'Observed vs Holdout Prediction', 360 )
+					figure = px.line( df_validation, y='Residual', markers=True )
+					figure.add_hline( y=0, line_dash='dash' )
+					render_mathy_plotly_chart( figure, 'timeseries_lag_linear_residual_chart',
+						'mathy_lag_linear_residual', 'Chronological Residuals', 360 )
+					figure = px.histogram( df_validation, x='Residual' )
+					render_mathy_plotly_chart( figure, 'timeseries_lag_linear_residual_distribution',
+						'mathy_lag_linear_residual_distribution', 'Holdout Residual Distribution', 320 )
+					if len( df_validation ) > 3 and df_validation[ 'Residual' ].std( ) > 0:
+						residual = df_validation[ 'Residual' ]
+						lags = list( range( 1, min( 21, len( residual ) - 1 ) ) )
+						figure = go.Figure( go.Bar( x=lags, y=[ residual.autocorr( lag ) for lag in lags ] ) )
+						render_mathy_plotly_chart( figure, 'timeseries_lag_linear_residual_acf',
+							'mathy_lag_linear_residual_acf', 'Holdout Residual Autocorrelation', 320 )
 			else:
 				st.info( 'Run Lagged Linear Regression to view model metrics.' )
 			
@@ -20094,6 +20391,10 @@ elif mode == 'Time-Series Models':
 			if len( forecast ) > 0:
 				figure = create_forecast_figure( series, forecast, series_col,
 					'Lagged Linear Regression Forecast' )
+				if isinstance( series_values.index, pd.DatetimeIndex ) and not df_results.empty and pd.api.types.is_datetime64_any_dtype( df_results[ 'Period' ] ):
+					figure.data[ 0 ].x = series_values.index
+					figure.data[ 1 ].x = df_results[ 'Period' ]
+					figure.update_xaxes( title_text='Time' )
 				render_mathy_plotly_chart( figure, 'timeseries_lag_linear_forecast_chart',
 					'mathy_lag_linear_forecast', 'Lagged Linear Regression Forecast', 560 )
 			else:
@@ -20254,8 +20555,24 @@ elif mode == 'Time-Series Models':
 						rando=lag_boost_random_state )
 					
 					start_time = time.time( )
+					validation_frame = pd.DataFrame( )
+					validation_metrics = { }
+					if validation_enabled:
+						try:
+							model.fit( series[ :-validation_count ] )
+							validation_prediction = model.predict( n_steps=validation_count )
+							validation_actual = series[ -validation_count: ]
+							validation_residual = validation_actual - validation_prediction
+							validation_frame = pd.DataFrame( { 'Observed': validation_actual,
+								'Predicted': validation_prediction, 'Residual': validation_residual },
+								index=series_values.index[ -validation_count: ] )
+							validation_metrics = { 'Holdout MAE': np.mean( np.abs( validation_residual ) ),
+								'Holdout RMSE': np.sqrt( np.mean( validation_residual ** 2 ) ) }
+						except Exception as ex:
+							st.warning( f'Chronological validation unavailable: {ex}' )
 					model.fit( series )
-					metrics = model.analyze( )
+					metrics = { f'In-sample {key}': value for key, value in model.analyze( ).items( ) }
+					metrics.update( validation_metrics )
 					forecast = model.predict( n_steps=lag_boost_horizon )
 					elapsed_seconds = time.time( ) - start_time
 					df_metrics = pd.DataFrame(
@@ -20268,6 +20585,11 @@ elif mode == 'Time-Series Models':
 					
 					forecast = np.asarray( forecast, dtype=float ).reshape( -1 )
 					forecast_index = np.arange( len( series ), len( series ) + len( forecast ) )
+					if isinstance( series_values.index, pd.DatetimeIndex ) and len( series_values ) > 2:
+						frequency = pd.infer_freq( series_values.index )
+						if frequency is not None:
+							forecast_index = pd.date_range( start=series_values.index[ -1 ],
+								periods=len( forecast ) + 1, freq=frequency )[ 1: ]
 					df_results = pd.DataFrame( { 'Period': forecast_index, 'Forecast': forecast } )
 					detail_rows = [ { 'Property': 'Lag Order', 'Value': model.lag },
 						{ 'Property': 'Loss', 'Value': model.loss },
@@ -20290,7 +20612,7 @@ elif mode == 'Time-Series Models':
 						{ 'Property': 'Random State', 'Value': model.random_state } ]
 					
 					df_details = pd.DataFrame( detail_rows )
-					lag_boost_signature = (series_col, len( series ), series_signature,
+					lag_boost_signature = (series_col, len( series ), series_signature, validation_count,
 						lag_boost_order, lag_boost_loss, quantile, lag_boost_rate, lag_boost_iters,
 						lag_boost_leaf_nodes, max_depth, lag_boost_leaf, lag_boost_regularization,
 						lag_boost_features, lag_boost_bins, lag_boost_warm, lag_boost_stopping,
@@ -20301,6 +20623,7 @@ elif mode == 'Time-Series Models':
 					st.session_state[ 'timeseries_lag_boost_model' ] = model
 					st.session_state[ 'timeseries_lag_boost_forecast' ] = forecast.copy( )
 					st.session_state[ 'timeseries_lag_boost_metrics' ] = df_metrics.copy( )
+					st.session_state[ 'timeseries_lag_boost_validation' ] = validation_frame.copy( )
 					st.session_state[ 'timeseries_lag_boost_results' ] = df_results.copy( )
 					st.session_state[ 'timeseries_lag_boost_details' ] = df_details.copy( )
 					st.session_state[ 'timeseries_lag_boost_signature' ] = lag_boost_signature
@@ -20315,7 +20638,7 @@ elif mode == 'Time-Series Models':
 			
 			current_quantile = (lag_boost_quantile if lag_boost_loss == 'quantile' else None)
 			current_max_depth = (lag_boost_depth_input if lag_boost_use_depth else None)
-			current_lag_boost_signature = (series_col, len( series ), series_signature,
+			current_lag_boost_signature = (series_col, len( series ), series_signature, validation_count,
 				lag_boost_order, lag_boost_loss, current_quantile, lag_boost_rate, lag_boost_iters,
 				lag_boost_leaf_nodes, current_max_depth, lag_boost_leaf, lag_boost_regularization,
 				lag_boost_features, lag_boost_bins, lag_boost_warm, lag_boost_stopping,
@@ -20349,6 +20672,27 @@ elif mode == 'Time-Series Models':
 					st.caption( 'Model Details' )
 					render_data_editor( df_details, use_container_width=True, hide_index=True,
 						disabled=True )
+				df_validation = st.session_state.get( 'timeseries_lag_boost_validation', pd.DataFrame( ) )
+				if validation_enabled and not df_validation.empty:
+					st.caption( 'Chronological Holdout Predictions' )
+					render_data_editor( df_validation, key='timeseries_lag_boost_validation_table',
+						disabled=True )
+					figure = px.line( df_validation, y=[ 'Observed', 'Predicted' ] )
+					render_mathy_plotly_chart( figure, 'timeseries_lag_boost_validation_chart',
+						'mathy_lag_boost_validation', 'Observed vs Holdout Prediction', 360 )
+					figure = px.line( df_validation, y='Residual', markers=True )
+					figure.add_hline( y=0, line_dash='dash' )
+					render_mathy_plotly_chart( figure, 'timeseries_lag_boost_residual_chart',
+						'mathy_lag_boost_residual', 'Chronological Residuals', 360 )
+					figure = px.histogram( df_validation, x='Residual' )
+					render_mathy_plotly_chart( figure, 'timeseries_lag_boost_residual_distribution',
+						'mathy_lag_boost_residual_distribution', 'Holdout Residual Distribution', 320 )
+					if len( df_validation ) > 3 and df_validation[ 'Residual' ].std( ) > 0:
+						residual = df_validation[ 'Residual' ]
+						lags = list( range( 1, min( 21, len( residual ) - 1 ) ) )
+						figure = go.Figure( go.Bar( x=lags, y=[ residual.autocorr( lag ) for lag in lags ] ) )
+						render_mathy_plotly_chart( figure, 'timeseries_lag_boost_residual_acf',
+							'mathy_lag_boost_residual_acf', 'Holdout Residual Autocorrelation', 320 )
 			else:
 				st.info( 'Run Lagged Boosting Regression to view model metrics.' )
 			
@@ -20373,6 +20717,10 @@ elif mode == 'Time-Series Models':
 			if len( forecast ) > 0:
 				figure = create_forecast_figure( series, forecast, series_col,
 					'Lagged Boosting Regression Forecast' )
+				if isinstance( series_values.index, pd.DatetimeIndex ) and not df_results.empty and pd.api.types.is_datetime64_any_dtype( df_results[ 'Period' ] ):
+					figure.data[ 0 ].x = series_values.index
+					figure.data[ 1 ].x = df_results[ 'Period' ]
+					figure.update_xaxes( title_text='Time' )
 				render_mathy_plotly_chart( figure, 'timeseries_lag_boost_forecast_chart',
 					'mathy_lag_boost_forecast', 'Lagged Boosting Regression Forecast', 560 )
 			else:
@@ -20458,8 +20806,24 @@ elif mode == 'Time-Series Models':
 						solver_options=None )
 					
 					start_time = time.time( )
+					validation_frame = pd.DataFrame( )
+					validation_metrics = { }
+					if validation_enabled:
+						try:
+							model.fit( series[ :-validation_count ] )
+							validation_prediction = model.predict( n_steps=validation_count )
+							validation_actual = series[ -validation_count: ]
+							validation_residual = validation_actual - validation_prediction
+							validation_frame = pd.DataFrame( { 'Observed': validation_actual,
+								'Predicted': validation_prediction, 'Residual': validation_residual },
+								index=series_values.index[ -validation_count: ] )
+							validation_metrics = { 'Holdout MAE': np.mean( np.abs( validation_residual ) ),
+								'Holdout RMSE': np.sqrt( np.mean( validation_residual ** 2 ) ) }
+						except Exception as ex:
+							st.warning( f'Chronological validation unavailable: {ex}' )
 					model.fit( series )
-					metrics = model.analyze( )
+					metrics = { f'In-sample {key}': value for key, value in model.analyze( ).items( ) }
+					metrics.update( validation_metrics )
 					forecast = model.predict( n_steps=lag_quantile_horizon )
 					elapsed_seconds = time.time( ) - start_time
 					if metrics is None:
@@ -20475,6 +20839,11 @@ elif mode == 'Time-Series Models':
 					
 					forecast = np.asarray( forecast, dtype=float ).reshape( -1 )
 					forecast_index = np.arange( len( series ), len( series ) + len( forecast ) )
+					if isinstance( series_values.index, pd.DatetimeIndex ) and len( series_values ) > 2:
+						frequency = pd.infer_freq( series_values.index )
+						if frequency is not None:
+							forecast_index = pd.date_range( start=series_values.index[ -1 ],
+								periods=len( forecast ) + 1, freq=frequency )[ 1: ]
 					df_results = pd.DataFrame( { 'Period': forecast_index, 'Quantile': lag_quantile_value,
 							'Forecast': forecast } )
 					
@@ -20487,13 +20856,14 @@ elif mode == 'Time-Series Models':
 						{ 'Property': 'Forecast Horizon', 'Value': lag_quantile_horizon } ]
 					
 					df_details = pd.DataFrame( detail_rows )
-					lag_quantile_signature = (series_col, len( series ), series_signature,
+					lag_quantile_signature = (series_col, len( series ), series_signature, validation_count,
 						lag_quantile_order, lag_quantile_value, lag_quantile_alpha,
 						lag_quantile_fit, lag_quantile_solver, lag_quantile_horizon)
 					
 					st.session_state[ 'timeseries_lag_quantile_model' ] = model
 					st.session_state[ 'timeseries_lag_quantile_forecast' ] = forecast.copy( )
 					st.session_state[ 'timeseries_lag_quantile_metrics' ] = df_metrics.copy( )
+					st.session_state[ 'timeseries_lag_quantile_validation' ] = validation_frame.copy( )
 					st.session_state[ 'timeseries_lag_quantile_results' ] = df_results.copy( )
 					st.session_state[ 'timeseries_lag_quantile_details' ] = df_details.copy( )
 					st.session_state[ 'timeseries_lag_quantile_signature' ] = lag_quantile_signature
@@ -20507,7 +20877,7 @@ elif mode == 'Time-Series Models':
 					
 					st.error( f'Lagged Quantile Regression failed: {ex}' )
 			
-			current_lag_quantile_signature = (series_col, len( series ), series_signature,
+			current_lag_quantile_signature = (series_col, len( series ), series_signature, validation_count,
 				lag_quantile_order, lag_quantile_value, lag_quantile_alpha, lag_quantile_fit,
 				lag_quantile_solver, lag_quantile_horizon)
 			
@@ -20543,6 +20913,27 @@ elif mode == 'Time-Series Models':
 					st.caption( 'Model Details' )
 					render_data_editor( df_details, use_container_width=True, hide_index=True,
 						disabled=True )
+				df_validation = st.session_state.get( 'timeseries_lag_quantile_validation', pd.DataFrame( ) )
+				if validation_enabled and not df_validation.empty:
+					st.caption( 'Chronological Holdout Predictions' )
+					render_data_editor( df_validation, key='timeseries_lag_quantile_validation_table',
+						disabled=True )
+					figure = px.line( df_validation, y=[ 'Observed', 'Predicted' ] )
+					render_mathy_plotly_chart( figure, 'timeseries_lag_quantile_validation_chart',
+						'mathy_lag_quantile_validation', 'Observed vs Holdout Prediction', 360 )
+					figure = px.line( df_validation, y='Residual', markers=True )
+					figure.add_hline( y=0, line_dash='dash' )
+					render_mathy_plotly_chart( figure, 'timeseries_lag_quantile_residual_chart',
+						'mathy_lag_quantile_residual', 'Chronological Residuals', 360 )
+					figure = px.histogram( df_validation, x='Residual' )
+					render_mathy_plotly_chart( figure, 'timeseries_lag_quantile_residual_distribution',
+						'mathy_lag_quantile_residual_distribution', 'Holdout Residual Distribution', 320 )
+					if len( df_validation ) > 3 and df_validation[ 'Residual' ].std( ) > 0:
+						residual = df_validation[ 'Residual' ]
+						lags = list( range( 1, min( 21, len( residual ) - 1 ) ) )
+						figure = go.Figure( go.Bar( x=lags, y=[ residual.autocorr( lag ) for lag in lags ] ) )
+						render_mathy_plotly_chart( figure, 'timeseries_lag_quantile_residual_acf',
+							'mathy_lag_quantile_residual_acf', 'Holdout Residual Autocorrelation', 320 )
 			else:
 				st.info( 'Run Lagged Quantile Regression to view model metrics.' )
 			
@@ -20568,6 +20959,10 @@ elif mode == 'Time-Series Models':
 				figure = create_forecast_figure( series, forecast, series_col,
 					'Lagged Quantile Regression Forecast',
 					f'Quantile {lag_quantile_value:.2f}' )
+				if isinstance( series_values.index, pd.DatetimeIndex ) and not df_results.empty and pd.api.types.is_datetime64_any_dtype( df_results[ 'Period' ] ):
+					figure.data[ 0 ].x = series_values.index
+					figure.data[ 1 ].x = df_results[ 'Period' ]
+					figure.update_xaxes( title_text='Time' )
 				render_mathy_plotly_chart( figure, 'timeseries_lag_quantile_forecast_chart',
 					'mathy_lag_quantile_forecast', 'Lagged Quantile Regression Forecast', 560 )
 			else:
@@ -20631,8 +21026,24 @@ elif mode == 'Time-Series Models':
 					arima_order = (arima_p, arima_d, arima_q)
 					model = ARIMA( order=arima_order )
 					start_time = time.time( )
+					validation_frame = pd.DataFrame( )
+					validation_metrics = { }
+					if validation_enabled:
+						try:
+							model.fit( series[ :-validation_count ] )
+							validation_prediction = model.predict( n_steps=validation_count )
+							validation_actual = series[ -validation_count: ]
+							validation_residual = validation_actual - validation_prediction
+							validation_frame = pd.DataFrame( { 'Observed': validation_actual,
+								'Predicted': validation_prediction, 'Residual': validation_residual },
+								index=series_values.index[ -validation_count: ] )
+							validation_metrics = { 'Holdout MAE': np.mean( np.abs( validation_residual ) ),
+								'Holdout RMSE': np.sqrt( np.mean( validation_residual ** 2 ) ) }
+						except Exception as ex:
+							st.warning( f'Chronological validation unavailable: {ex}' )
 					model.fit( series )
-					metrics = model.analyze( )
+					metrics = { f'In-sample {key}': value for key, value in model.analyze( ).items( ) }
+					metrics.update( validation_metrics )
 					forecast = model.predict( n_steps=arima_horizon )
 					elapsed_seconds = time.time( ) - start_time
 					if metrics is None:
@@ -20648,6 +21059,11 @@ elif mode == 'Time-Series Models':
 					
 					forecast = np.asarray( forecast, dtype=float ).reshape( -1 )
 					forecast_index = np.arange( len( series ), len( series ) + len( forecast ) )
+					if isinstance( series_values.index, pd.DatetimeIndex ) and len( series_values ) > 2:
+						frequency = pd.infer_freq( series_values.index )
+						if frequency is not None:
+							forecast_index = pd.date_range( start=series_values.index[ -1 ],
+								periods=len( forecast ) + 1, freq=frequency )[ 1: ]
 					df_results = pd.DataFrame( { 'Period': forecast_index, 'Forecast': forecast } )
 					detail_rows = [ { 'Property': 'Order', 'Value': str( model.order ) },
 						{ 'Property': 'Autoregressive Order', 'Value': arima_p },
@@ -20659,12 +21075,13 @@ elif mode == 'Time-Series Models':
 						{ 'Property': 'BIC', 'Value': float( model.results.bic ) } ]
 					
 					df_details = pd.DataFrame( detail_rows )
-					arima_signature = (series_col, len( series ), series_signature, arima_p,
+					arima_signature = (series_col, len( series ), series_signature, validation_count, arima_p,
 						arima_d, arima_q, arima_horizon)
 					
 					st.session_state[ 'timeseries_arima_model' ] = model
 					st.session_state[ 'timeseries_arima_forecast' ] = forecast.copy( )
 					st.session_state[ 'timeseries_arima_metrics' ] = df_metrics.copy( )
+					st.session_state[ 'timeseries_arima_validation' ] = validation_frame.copy( )
 					st.session_state[ 'timeseries_arima_results' ] = df_results.copy( )
 					st.session_state[ 'timeseries_arima_details' ] = df_details.copy( )
 					st.session_state[ 'timeseries_arima_signature' ] = arima_signature
@@ -20677,7 +21094,7 @@ elif mode == 'Time-Series Models':
 					
 					st.error( f'ARIMA forecasting failed: {ex}' )
 			
-			current_arima_signature = (series_col, len( series ), series_signature, arima_p,
+			current_arima_signature = (series_col, len( series ), series_signature, validation_count, arima_p,
 				arima_d, arima_q, arima_horizon)
 			
 			arima_signature = st.session_state.get( 'timeseries_arima_signature', None )
@@ -20707,6 +21124,27 @@ elif mode == 'Time-Series Models':
 					st.caption( 'Model Details' )
 					render_data_editor( df_details, use_container_width=True, hide_index=True,
 						disabled=True )
+				df_validation = st.session_state.get( 'timeseries_arima_validation', pd.DataFrame( ) )
+				if validation_enabled and not df_validation.empty:
+					st.caption( 'Chronological Holdout Predictions' )
+					render_data_editor( df_validation, key='timeseries_arima_validation_table',
+						disabled=True )
+					figure = px.line( df_validation, y=[ 'Observed', 'Predicted' ] )
+					render_mathy_plotly_chart( figure, 'timeseries_arima_validation_chart',
+						'mathy_arima_validation', 'Observed vs Holdout Prediction', 360 )
+					figure = px.line( df_validation, y='Residual', markers=True )
+					figure.add_hline( y=0, line_dash='dash' )
+					render_mathy_plotly_chart( figure, 'timeseries_arima_residual_chart',
+						'mathy_arima_residual', 'Chronological Residuals', 360 )
+					figure = px.histogram( df_validation, x='Residual' )
+					render_mathy_plotly_chart( figure, 'timeseries_arima_residual_distribution',
+						'mathy_arima_residual_distribution', 'Holdout Residual Distribution', 320 )
+					if len( df_validation ) > 3 and df_validation[ 'Residual' ].std( ) > 0:
+						residual = df_validation[ 'Residual' ]
+						lags = list( range( 1, min( 21, len( residual ) - 1 ) ) )
+						figure = go.Figure( go.Bar( x=lags, y=[ residual.autocorr( lag ) for lag in lags ] ) )
+						render_mathy_plotly_chart( figure, 'timeseries_arima_residual_acf',
+							'mathy_arima_residual_acf', 'Holdout Residual Autocorrelation', 320 )
 			else:
 				st.info( 'Run ARIMA to view model metrics.' )
 			
@@ -20731,6 +21169,10 @@ elif mode == 'Time-Series Models':
 			if len( forecast ) > 0:
 				title = f'ARIMA{(arima_p, arima_d, arima_q)} Forecast'
 				figure = create_forecast_figure( series, forecast, series_col, title )
+				if isinstance( series_values.index, pd.DatetimeIndex ) and not df_results.empty and pd.api.types.is_datetime64_any_dtype( df_results[ 'Period' ] ):
+					figure.data[ 0 ].x = series_values.index
+					figure.data[ 1 ].x = df_results[ 'Period' ]
+					figure.update_xaxes( title_text='Time' )
 				render_mathy_plotly_chart( figure, 'timeseries_arima_forecast_chart',
 					'mathy_arima_forecast', title, 560 )
 			else:
@@ -20840,8 +21282,24 @@ elif mode == 'Time-Series Models':
 					
 					model = SARIMA( order=nonseasonal_order, seasonal=seasonal_order )
 					start_time = time.time( )
+					validation_frame = pd.DataFrame( )
+					validation_metrics = { }
+					if validation_enabled:
+						try:
+							model.fit( series[ :-validation_count ] )
+							validation_prediction = model.predict( n_steps=validation_count )
+							validation_actual = series[ -validation_count: ]
+							validation_residual = validation_actual - validation_prediction
+							validation_frame = pd.DataFrame( { 'Observed': validation_actual,
+								'Predicted': validation_prediction, 'Residual': validation_residual },
+								index=series_values.index[ -validation_count: ] )
+							validation_metrics = { 'Holdout MAE': np.mean( np.abs( validation_residual ) ),
+								'Holdout RMSE': np.sqrt( np.mean( validation_residual ** 2 ) ) }
+						except Exception as ex:
+							st.warning( f'Chronological validation unavailable: {ex}' )
 					model.fit( series )
-					metrics = model.analyze( )
+					metrics = { f'In-sample {key}': value for key, value in model.analyze( ).items( ) }
+					metrics.update( validation_metrics )
 					forecast = model.predict( n_steps=sarima_horizon )
 					elapsed_seconds = time.time( ) - start_time
 					if metrics is None:
@@ -20857,6 +21315,11 @@ elif mode == 'Time-Series Models':
 					
 					forecast = np.asarray( forecast, dtype=float ).reshape( -1 )
 					forecast_index = np.arange( len( series ), len( series ) + len( forecast ) )
+					if isinstance( series_values.index, pd.DatetimeIndex ) and len( series_values ) > 2:
+						frequency = pd.infer_freq( series_values.index )
+						if frequency is not None:
+							forecast_index = pd.date_range( start=series_values.index[ -1 ],
+								periods=len( forecast ) + 1, freq=frequency )[ 1: ]
 					df_results = pd.DataFrame( { 'Period': forecast_index, 'Forecast': forecast } )
 					detail_rows = [ { 'Property': 'Order', 'Value': str( model.order ) },
 						{ 'Property': 'Seasonal Order', 'Value': str( model.seasonal_order ) },
@@ -20867,7 +21330,7 @@ elif mode == 'Time-Series Models':
 						{ 'Property': 'BIC', 'Value': float( model.results.bic ) } ]
 					
 					df_details = pd.DataFrame( detail_rows )
-					sarima_signature = (series_col, len( series ), series_signature, sarima_p,
+					sarima_signature = (series_col, len( series ), series_signature, validation_count, validation_count, sarima_p,
 						sarima_d, sarima_q, sarima_seasonal_p, sarima_seasonal_d,
 						sarima_seasonal_q,
 						effective_seasonal_period, sarima_horizon)
@@ -20875,6 +21338,7 @@ elif mode == 'Time-Series Models':
 					st.session_state[ 'timeseries_sarima_model' ] = model
 					st.session_state[ 'timeseries_sarima_forecast' ] = forecast.copy( )
 					st.session_state[ 'timeseries_sarima_metrics' ] = df_metrics.copy( )
+					st.session_state[ 'timeseries_sarima_validation' ] = validation_frame.copy( )
 					st.session_state[ 'timeseries_sarima_results' ] = df_results.copy( )
 					st.session_state[ 'timeseries_sarima_details' ] = df_details.copy( )
 					st.session_state[ 'timeseries_sarima_signature' ] = sarima_signature
@@ -20891,7 +21355,7 @@ elif mode == 'Time-Series Models':
 				value > 0 for value in (sarima_seasonal_p, sarima_seasonal_d, sarima_seasonal_q) )
 			
 			current_seasonal_period = (sarima_seasonal_period if current_uses_seasonality else 0)
-			current_sarima_signature = (series_col, len( series ), series_signature, sarima_p,
+			current_sarima_signature = (series_col, len( series ), series_signature, validation_count, validation_count, sarima_p,
 				sarima_d, sarima_q, sarima_seasonal_p, sarima_seasonal_d, sarima_seasonal_q,
 				current_seasonal_period, sarima_horizon)
 			
@@ -20922,6 +21386,27 @@ elif mode == 'Time-Series Models':
 					st.caption( 'Model Details' )
 					render_data_editor( df_details, use_container_width=True, hide_index=True,
 						disabled=True )
+				df_validation = st.session_state.get( 'timeseries_sarima_validation', pd.DataFrame( ) )
+				if validation_enabled and not df_validation.empty:
+					st.caption( 'Chronological Holdout Predictions' )
+					render_data_editor( df_validation, key='timeseries_sarima_validation_table',
+						disabled=True )
+					figure = px.line( df_validation, y=[ 'Observed', 'Predicted' ] )
+					render_mathy_plotly_chart( figure, 'timeseries_sarima_validation_chart',
+						'mathy_sarima_validation', 'Observed vs Holdout Prediction', 360 )
+					figure = px.line( df_validation, y='Residual', markers=True )
+					figure.add_hline( y=0, line_dash='dash' )
+					render_mathy_plotly_chart( figure, 'timeseries_sarima_residual_chart',
+						'mathy_sarima_residual', 'Chronological Residuals', 360 )
+					figure = px.histogram( df_validation, x='Residual' )
+					render_mathy_plotly_chart( figure, 'timeseries_sarima_residual_distribution',
+						'mathy_sarima_residual_distribution', 'Holdout Residual Distribution', 320 )
+					if len( df_validation ) > 3 and df_validation[ 'Residual' ].std( ) > 0:
+						residual = df_validation[ 'Residual' ]
+						lags = list( range( 1, min( 21, len( residual ) - 1 ) ) )
+						figure = go.Figure( go.Bar( x=lags, y=[ residual.autocorr( lag ) for lag in lags ] ) )
+						render_mathy_plotly_chart( figure, 'timeseries_sarima_residual_acf',
+							'mathy_sarima_residual_acf', 'Holdout Residual Autocorrelation', 320 )
 			else:
 				st.info( 'Run SARIMA to view model metrics.' )
 			
@@ -20947,6 +21432,10 @@ elif mode == 'Time-Series Models':
 				title = ( f'SARIMA{(sarima_p, sarima_d, sarima_q)}'
 					f'{(sarima_seasonal_p, sarima_seasonal_d, sarima_seasonal_q, current_seasonal_period)} Forecast' )
 				figure = create_forecast_figure( series, forecast, series_col, title )
+				if isinstance( series_values.index, pd.DatetimeIndex ) and not df_results.empty and pd.api.types.is_datetime64_any_dtype( df_results[ 'Period' ] ):
+					figure.data[ 0 ].x = series_values.index
+					figure.data[ 1 ].x = df_results[ 'Period' ]
+					figure.update_xaxes( title_text='Time' )
 				render_mathy_plotly_chart( figure, 'timeseries_sarima_forecast_chart',
 					'mathy_sarima_forecast', title, 560 )
 			else:
