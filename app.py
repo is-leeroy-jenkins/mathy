@@ -4286,21 +4286,77 @@ def create_cluster_figure( df_results: pd.DataFrame, feature_columns: List[ str 
 	throw_if( 'df_results', df_results )
 	throw_if( 'feature_columns', feature_columns )
 	throw_if( 'title', title )
-	x_column, y_column = feature_columns[ 0 ], feature_columns[ 1 ]
+	x_column = feature_columns[ 0 ]
 	df_plot = df_results.copy( )
-	df_plot[ 'Cluster Label' ] = df_plot[ 'Cluster' ].astype( str )
-	figure = px.scatter( df_plot, x=x_column, y=y_column, color='Cluster Label',
-		hover_data=df_plot.columns.tolist( ), opacity=0.78 )
-	figure.update_traces( marker={ 'size': 9 } )
-	if df_centroids is not None and not df_centroids.empty and \
-			x_column in df_centroids.columns and y_column in df_centroids.columns:
-		figure.add_trace( go.Scatter( x=df_centroids[ x_column ], y=df_centroids[ y_column ],
-			mode='markers', name=centroid_label, marker={ 'symbol': 'x', 'size': 16,
-				'color': '#F59E0B', 'line': { 'width': 2, 'color': '#F8FAFC' } },
-			hovertemplate=f'{centroid_label}<br>{x_column}: %{{x:.4f}}<br>'
-				f'{y_column}: %{{y:.4f}}<extra></extra>' ) )
+	label_column = 'Cluster Label'
+	while label_column in df_plot.columns:
+		label_column = f'_{label_column}'
+	df_plot[ label_column ] = df_plot[ 'Cluster' ].map(
+		lambda label: 'Noise' if label == -1 else str( label ) )
+	if len( feature_columns ) == 1:
+		figure = px.strip( df_plot, x=x_column, y=label_column, color=label_column,
+			color_discrete_map={ 'Noise': '#94A3B8' }, hover_data=df_plot.columns.tolist( ) )
+	else:
+		y_column = feature_columns[ 1 ]
+		figure = px.scatter( df_plot, x=x_column, y=y_column, color=label_column,
+			symbol=label_column, symbol_map={ 'Noise': 'x' },
+			color_discrete_map={ 'Noise': '#94A3B8' }, hover_data=df_plot.columns.tolist( ),
+			opacity=0.78 )
+		figure.update_traces( marker={ 'size': 9 } )
+		if df_centroids is not None and not df_centroids.empty and (
+				x_column in df_centroids.columns and y_column in df_centroids.columns):
+			figure.add_trace( go.Scatter( x=df_centroids[ x_column ], y=df_centroids[ y_column ],
+				mode='markers', name=centroid_label, marker={ 'symbol': 'x', 'size': 16,
+					'color': '#F59E0B', 'line': { 'width': 2, 'color': '#F8FAFC' } } ) )
 	figure.update_layout( title={ 'text': title } )
 	return figure
+
+def render_cluster_diagnostics( df_results: pd.DataFrame, feature_columns: List[ str ],
+	key: str ) -> None:
+	"""Render cluster assignments, membership and feature profiles without refitting.
+
+	Args:
+	    df_results (pd.DataFrame): Fitted observations with cluster assignments.
+	    feature_columns (list[str]): Fitted predictor columns.
+	    key (str): Unique estimator chart namespace.
+	"""
+	throw_if( 'df_results', df_results )
+	throw_if( 'feature_columns', feature_columns )
+	throw_if( 'key', key )
+	st.markdown( '###### Cluster Assignments' )
+	render_data_editor( df_results, key=f'{key}_assignments', disabled=True )
+	df_counts = df_results[ 'Cluster' ].value_counts( ).rename_axis( 'Cluster' ).reset_index( name='Count' )
+	df_counts[ 'Cluster' ] = df_counts[ 'Cluster' ].map( lambda label: 'Noise' if label == -1 else str( label ) )
+	figure = px.bar( df_counts, x='Cluster', y='Count', color='Cluster', text_auto=True )
+	figure.update_xaxes( type='category' )
+	render_mathy_plotly_chart( figure, f'{key}_membership_chart',
+		f'mathy_{key}_membership', 'Cluster Membership', 320 )
+	df_profiles = df_results.groupby( 'Cluster' )[ feature_columns ].mean( )
+	render_data_editor( df_profiles.reset_index( ), key=f'{key}_profiles', disabled=True )
+	df_numeric = df_results[ feature_columns ]
+	scale = df_numeric.std( ddof=0 ).replace( 0, np.nan )
+	df_standardized = (df_profiles - df_numeric.mean( )) / scale
+	figure = go.Figure( go.Heatmap( z=df_standardized.to_numpy( ),
+		x=feature_columns, y=[ str( label ) for label in df_profiles.index ],
+		colorscale='RdBu', zmid=0, colorbar={ 'title': 'Standardized mean' } ) )
+	render_mathy_plotly_chart( figure, f'{key}_profile_chart',
+		f'mathy_{key}_profile', 'Cluster Feature Profiles', 360 )
+	df_valid = df_results.loc[ df_results[ 'Cluster' ] != -1 ]
+	if 2 <= df_valid[ 'Cluster' ].nunique( ) < len( df_valid ):
+		from sklearn.metrics import silhouette_samples
+		# Bound quadratic distance computations for interactive diagnostics.
+		if len( df_valid ) <= 3000:
+			silhouette = silhouette_samples( df_valid[ feature_columns ], df_valid[ 'Cluster' ] )
+			df_silhouette = pd.DataFrame( { 'Cluster': df_valid[ 'Cluster' ].astype( str ),
+				'Silhouette': silhouette } )
+			figure = px.box( df_silhouette, x='Cluster', y='Silhouette', color='Cluster' )
+			figure.add_hline( y=0, line_dash='dash' )
+			render_mathy_plotly_chart( figure, f'{key}_silhouette_chart',
+				f'mathy_{key}_silhouette', 'Euclidean Silhouette (Noise Excluded)', 360 )
+		else:
+			st.caption( 'Silhouette visualization omitted for more than 3,000 non-noise observations.' )
+	else:
+		st.caption( 'Silhouette requires at least two non-noise clusters and fewer clusters than observations.' )
 
 def create_forecast_figure( series: np.ndarray, forecast: np.ndarray, variable: str,
 		title: str, forecast_label: str='Forecast' ) -> go.Figure:
@@ -18250,13 +18306,15 @@ elif mode == 'Clustering Models':
 			blue_divider( )
 			st.subheader( 'Cluster Visualization' )
 			if df_results is not None and not df_results.empty:
-				if len( feature_columns ) == 2:
-					figure = create_cluster_figure( df_results, feature_columns,
-						'Cluster Assignments', df_centroids )
-					render_mathy_plotly_chart( figure, 'cluster_kmeans_assignment_chart',
-						'mathy_kmeans_clusters', 'Cluster Assignments', 560 )
-				else:
-					st.info( 'Visualization limited to two features.' )
+				plot_x = st.selectbox( 'X Feature', feature_columns, key='cluster_kmeans_assignment_chart_x' )
+				plot_y = st.selectbox( 'Y Feature', feature_columns, index=min( 1, len( feature_columns ) - 1 ),
+					key='cluster_kmeans_assignment_chart_y' )
+				plot_features = [ plot_x, plot_y ] if plot_x != plot_y else [ plot_x ]
+				figure = create_cluster_figure( df_results, plot_features,
+					'Cluster Assignments', df_centroids )
+				render_mathy_plotly_chart( figure, 'cluster_kmeans_assignment_chart',
+					'mathy_kmeans_clusters', 'Cluster Assignments', 560 )
+				render_cluster_diagnostics( df_results, feature_columns, 'cluster_kmeans' )
 			else:
 				st.info( 'Run clustering to view the scatter plot.' )
 			
@@ -18448,13 +18506,15 @@ elif mode == 'Clustering Models':
 			st.subheader( 'Cluster Visualization' )
 			
 			if not df_results.empty:
-				if len( feature_columns ) == 2:
-					figure = create_cluster_figure( df_results, feature_columns,
-						'DBSCAN Cluster Assignments' )
-					render_mathy_plotly_chart( figure, 'cluster_dbscan_assignment_chart',
-						'mathy_dbscan_clusters', 'DBSCAN Cluster Assignments', 560 )
-				else:
-					st.info( 'Visualization limited to two features.' )
+				plot_x = st.selectbox( 'X Feature', feature_columns, key='cluster_dbscan_assignment_chart_x' )
+				plot_y = st.selectbox( 'Y Feature', feature_columns, index=min( 1, len( feature_columns ) - 1 ),
+					key='cluster_dbscan_assignment_chart_y' )
+				plot_features = [ plot_x, plot_y ] if plot_x != plot_y else [ plot_x ]
+				figure = create_cluster_figure( df_results, plot_features,
+					'DBSCAN Cluster Assignments' )
+				render_mathy_plotly_chart( figure, 'cluster_dbscan_assignment_chart',
+					'mathy_dbscan_clusters', 'DBSCAN Cluster Assignments', 560 )
+				render_cluster_diagnostics( df_results, feature_columns, 'cluster_dbscan' )
 			else:
 				st.info( 'Run DBSCAN to view the scatter plot.' )
 		
@@ -18679,13 +18739,15 @@ elif mode == 'Clustering Models':
 			st.subheader( 'Cluster Visualization' )
 			
 			if not df_results.empty:
-				if len( feature_columns ) == 2:
-					figure = create_cluster_figure( df_results, feature_columns,
-						'Agglomerative Cluster Assignments' )
-					render_mathy_plotly_chart( figure, 'cluster_agglomerative_assignment_chart',
-						'mathy_agglomerative_clusters', 'Agglomerative Cluster Assignments', 560 )
-				else:
-					st.info( 'Visualization limited to two features.' )
+				plot_x = st.selectbox( 'X Feature', feature_columns, key='cluster_agglomerative_assignment_chart_x' )
+				plot_y = st.selectbox( 'Y Feature', feature_columns, index=min( 1, len( feature_columns ) - 1 ),
+					key='cluster_agglomerative_assignment_chart_y' )
+				plot_features = [ plot_x, plot_y ] if plot_x != plot_y else [ plot_x ]
+				figure = create_cluster_figure( df_results, plot_features,
+					'Agglomerative Cluster Assignments' )
+				render_mathy_plotly_chart( figure, 'cluster_agglomerative_assignment_chart',
+					'mathy_agglomerative_clusters', 'Agglomerative Cluster Assignments', 560 )
+				render_cluster_diagnostics( df_results, feature_columns, 'cluster_agglomerative' )
 			else:
 				st.info( 'Run Agglomerative Clustering to view the scatter plot.' )
 		
@@ -18963,13 +19025,15 @@ elif mode == 'Clustering Models':
 			st.subheader( 'Cluster Visualization' )
 			
 			if not df_results.empty:
-				if len( feature_columns ) == 2:
-					figure = create_cluster_figure( df_results, feature_columns,
-						'Spectral Cluster Assignments' )
-					render_mathy_plotly_chart( figure, 'cluster_spectral_assignment_chart',
-						'mathy_spectral_clusters', 'Spectral Cluster Assignments', 560 )
-				else:
-					st.info( 'Visualization limited to two features.' )
+				plot_x = st.selectbox( 'X Feature', feature_columns, key='cluster_spectral_assignment_chart_x' )
+				plot_y = st.selectbox( 'Y Feature', feature_columns, index=min( 1, len( feature_columns ) - 1 ),
+					key='cluster_spectral_assignment_chart_y' )
+				plot_features = [ plot_x, plot_y ] if plot_x != plot_y else [ plot_x ]
+				figure = create_cluster_figure( df_results, plot_features,
+					'Spectral Cluster Assignments' )
+				render_mathy_plotly_chart( figure, 'cluster_spectral_assignment_chart',
+					'mathy_spectral_clusters', 'Spectral Cluster Assignments', 560 )
+				render_cluster_diagnostics( df_results, feature_columns, 'cluster_spectral' )
 			else:
 				st.info( 'Run Spectral Clustering to view the scatter plot.' )
 		
@@ -19238,13 +19302,15 @@ elif mode == 'Clustering Models':
 			st.subheader( 'Cluster Visualization' )
 			
 			if not df_results.empty:
-				if len( feature_columns ) == 2:
-					figure = create_cluster_figure( df_results, feature_columns,
-						'OPTICS Cluster Assignments' )
-					render_mathy_plotly_chart( figure, 'cluster_optics_assignment_chart',
-						'mathy_optics_clusters', 'OPTICS Cluster Assignments', 560 )
-				else:
-					st.info( 'Visualization limited to two features.' )
+				plot_x = st.selectbox( 'X Feature', feature_columns, key='cluster_optics_assignment_chart_x' )
+				plot_y = st.selectbox( 'Y Feature', feature_columns, index=min( 1, len( feature_columns ) - 1 ),
+					key='cluster_optics_assignment_chart_y' )
+				plot_features = [ plot_x, plot_y ] if plot_x != plot_y else [ plot_x ]
+				figure = create_cluster_figure( df_results, plot_features,
+					'OPTICS Cluster Assignments' )
+				render_mathy_plotly_chart( figure, 'cluster_optics_assignment_chart',
+					'mathy_optics_clusters', 'OPTICS Cluster Assignments', 560 )
+				render_cluster_diagnostics( df_results, feature_columns, 'cluster_optics' )
 			else:
 				st.info( 'Run OPTICS Clustering to view the scatter plot.' )
 		
@@ -19433,13 +19499,15 @@ elif mode == 'Clustering Models':
 			st.subheader( 'Cluster Visualization' )
 			
 			if not df_results.empty:
-				if len( feature_columns ) == 2:
-					figure = create_cluster_figure( df_results, feature_columns,
-						'Mean Shift Cluster Assignments', df_centroids )
-					render_mathy_plotly_chart( figure, 'cluster_mean_shift_assignment_chart',
-						'mathy_mean_shift_clusters', 'Mean Shift Cluster Assignments', 560 )
-				else:
-					st.info( 'Visualization limited to two features.' )
+				plot_x = st.selectbox( 'X Feature', feature_columns, key='cluster_mean_shift_assignment_chart_x' )
+				plot_y = st.selectbox( 'Y Feature', feature_columns, index=min( 1, len( feature_columns ) - 1 ),
+					key='cluster_mean_shift_assignment_chart_y' )
+				plot_features = [ plot_x, plot_y ] if plot_x != plot_y else [ plot_x ]
+				figure = create_cluster_figure( df_results, plot_features,
+					'Mean Shift Cluster Assignments', df_centroids )
+				render_mathy_plotly_chart( figure, 'cluster_mean_shift_assignment_chart',
+					'mathy_mean_shift_clusters', 'Mean Shift Cluster Assignments', 560 )
+				render_cluster_diagnostics( df_results, feature_columns, 'cluster_mean_shift' )
 			else:
 				st.info( 'Run Mean Shift Clustering to view the scatter plot.' )
 		
@@ -19626,13 +19694,15 @@ elif mode == 'Clustering Models':
 			st.subheader( 'Cluster Visualization' )
 			
 			if not df_results.empty:
-				if len( feature_columns ) == 2:
-					figure = create_cluster_figure( df_results, feature_columns,
-						'Affinity Propagation Cluster Assignments', df_centroids, 'Exemplars' )
-					render_mathy_plotly_chart( figure, 'cluster_affinity_assignment_chart',
-						'mathy_affinity_clusters', 'Affinity Propagation Cluster Assignments', 560 )
-				else:
-					st.info( 'Visualization limited to two features.' )
+				plot_x = st.selectbox( 'X Feature', feature_columns, key='cluster_affinity_assignment_chart_x' )
+				plot_y = st.selectbox( 'Y Feature', feature_columns, index=min( 1, len( feature_columns ) - 1 ),
+					key='cluster_affinity_assignment_chart_y' )
+				plot_features = [ plot_x, plot_y ] if plot_x != plot_y else [ plot_x ]
+				figure = create_cluster_figure( df_results, plot_features,
+					'Affinity Propagation Cluster Assignments', df_centroids, 'Exemplars' )
+				render_mathy_plotly_chart( figure, 'cluster_affinity_assignment_chart',
+					'mathy_affinity_clusters', 'Affinity Propagation Cluster Assignments', 560 )
+				render_cluster_diagnostics( df_results, feature_columns, 'cluster_affinity' )
 			else:
 				st.info( 'Run Affinity Propagation to view the scatter plot.' )
 		
@@ -19823,13 +19893,15 @@ elif mode == 'Clustering Models':
 			st.subheader( 'Cluster Visualization' )
 			
 			if not df_results.empty:
-				if len( feature_columns ) == 2:
-					figure = create_cluster_figure( df_results, feature_columns,
-						'Birch Cluster Assignments', df_centroids, 'Subcluster Centers' )
-					render_mathy_plotly_chart( figure, 'cluster_birch_assignment_chart',
-						'mathy_birch_clusters', 'Birch Cluster Assignments', 560 )
-				else:
-					st.info( 'Visualization limited to two features.' )
+				plot_x = st.selectbox( 'X Feature', feature_columns, key='cluster_birch_assignment_chart_x' )
+				plot_y = st.selectbox( 'Y Feature', feature_columns, index=min( 1, len( feature_columns ) - 1 ),
+					key='cluster_birch_assignment_chart_y' )
+				plot_features = [ plot_x, plot_y ] if plot_x != plot_y else [ plot_x ]
+				figure = create_cluster_figure( df_results, plot_features,
+					'Birch Cluster Assignments', df_centroids, 'Subcluster Centers' )
+				render_mathy_plotly_chart( figure, 'cluster_birch_assignment_chart',
+					'mathy_birch_clusters', 'Birch Cluster Assignments', 560 )
+				render_cluster_diagnostics( df_results, feature_columns, 'cluster_birch' )
 			else:
 				st.info( 'Run Birch Clustering to view the scatter plot.' )
 
