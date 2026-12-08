@@ -20072,6 +20072,8 @@ elif mode == 'Time-Series Models':
 				key='timeseries_time_column' )
 		shape_signature = (timeseries_source_signature, series_col, time_col)
 		if st.session_state.get( 'timeseries_shape_signature' ) != shape_signature:
+			st.session_state.pop( 'timeseries_applied_transform', None )
+			st.session_state.pop( 'timeseries_applied_lag', None )
 			st.session_state.pop( 'timeseries_working_data', None )
 			st.session_state.pop( 'timeseries_processed_data', None )
 			st.session_state.pop( 'timeseries_engineered_data', None )
@@ -20294,6 +20296,11 @@ elif mode == 'Time-Series Models':
 							'Value': round( elapsed_seconds, 4 ) } ] ) ], ignore_index=True )
 					
 					forecast_index = np.arange( len( series ), len( series ) + len( forecast ) )
+					if isinstance( series_values.index, pd.DatetimeIndex ) and len( series_values ) > 2:
+						frequency = pd.infer_freq( series_values.index )
+						if frequency is not None:
+							forecast_index = pd.date_range( start=series_values.index[ -1 ],
+								periods=len( forecast ) + 1, freq=frequency )[ 1: ]
 					df_results = pd.DataFrame( { 'Period': forecast_index,
 						'Forecast': np.asarray( forecast, dtype=float ) } )
 					
@@ -20353,6 +20360,15 @@ elif mode == 'Time-Series Models':
 					figure.add_hline( y=0, line_dash='dash' )
 					render_mathy_plotly_chart( figure, 'timeseries_lag_linear_residual_chart',
 						'mathy_lag_linear_residual', 'Chronological Residuals', 360 )
+					figure = px.histogram( df_validation, x='Residual' )
+					render_mathy_plotly_chart( figure, 'timeseries_lag_linear_residual_distribution',
+						'mathy_lag_linear_residual_distribution', 'Holdout Residual Distribution', 320 )
+					if len( df_validation ) > 3 and df_validation[ 'Residual' ].std( ) > 0:
+						residual = df_validation[ 'Residual' ]
+						lags = list( range( 1, min( 21, len( residual ) - 1 ) ) )
+						figure = go.Figure( go.Bar( x=lags, y=[ residual.autocorr( lag ) for lag in lags ] ) )
+						render_mathy_plotly_chart( figure, 'timeseries_lag_linear_residual_acf',
+							'mathy_lag_linear_residual_acf', 'Holdout Residual Autocorrelation', 320 )
 			else:
 				st.info( 'Run Lagged Linear Regression to view model metrics.' )
 			
@@ -20376,6 +20392,10 @@ elif mode == 'Time-Series Models':
 			if len( forecast ) > 0:
 				figure = create_forecast_figure( series, forecast, series_col,
 					'Lagged Linear Regression Forecast' )
+				if isinstance( series_values.index, pd.DatetimeIndex ) and not df_results.empty and pd.api.types.is_datetime64_any_dtype( df_results[ 'Period' ] ):
+					figure.data[ 0 ].x = series_values.index
+					figure.data[ 1 ].x = df_results[ 'Period' ]
+					figure.update_xaxes( title_text='Time' )
 				render_mathy_plotly_chart( figure, 'timeseries_lag_linear_forecast_chart',
 					'mathy_lag_linear_forecast', 'Lagged Linear Regression Forecast', 560 )
 			else:
@@ -20566,6 +20586,11 @@ elif mode == 'Time-Series Models':
 					
 					forecast = np.asarray( forecast, dtype=float ).reshape( -1 )
 					forecast_index = np.arange( len( series ), len( series ) + len( forecast ) )
+					if isinstance( series_values.index, pd.DatetimeIndex ) and len( series_values ) > 2:
+						frequency = pd.infer_freq( series_values.index )
+						if frequency is not None:
+							forecast_index = pd.date_range( start=series_values.index[ -1 ],
+								periods=len( forecast ) + 1, freq=frequency )[ 1: ]
 					df_results = pd.DataFrame( { 'Period': forecast_index, 'Forecast': forecast } )
 					detail_rows = [ { 'Property': 'Lag Order', 'Value': model.lag },
 						{ 'Property': 'Loss', 'Value': model.loss },
@@ -20660,6 +20685,15 @@ elif mode == 'Time-Series Models':
 					figure.add_hline( y=0, line_dash='dash' )
 					render_mathy_plotly_chart( figure, 'timeseries_lag_boost_residual_chart',
 						'mathy_lag_boost_residual', 'Chronological Residuals', 360 )
+					figure = px.histogram( df_validation, x='Residual' )
+					render_mathy_plotly_chart( figure, 'timeseries_lag_boost_residual_distribution',
+						'mathy_lag_boost_residual_distribution', 'Holdout Residual Distribution', 320 )
+					if len( df_validation ) > 3 and df_validation[ 'Residual' ].std( ) > 0:
+						residual = df_validation[ 'Residual' ]
+						lags = list( range( 1, min( 21, len( residual ) - 1 ) ) )
+						figure = go.Figure( go.Bar( x=lags, y=[ residual.autocorr( lag ) for lag in lags ] ) )
+						render_mathy_plotly_chart( figure, 'timeseries_lag_boost_residual_acf',
+							'mathy_lag_boost_residual_acf', 'Holdout Residual Autocorrelation', 320 )
 			else:
 				st.info( 'Run Lagged Boosting Regression to view model metrics.' )
 			
@@ -20684,6 +20718,10 @@ elif mode == 'Time-Series Models':
 			if len( forecast ) > 0:
 				figure = create_forecast_figure( series, forecast, series_col,
 					'Lagged Boosting Regression Forecast' )
+				if isinstance( series_values.index, pd.DatetimeIndex ) and not df_results.empty and pd.api.types.is_datetime64_any_dtype( df_results[ 'Period' ] ):
+					figure.data[ 0 ].x = series_values.index
+					figure.data[ 1 ].x = df_results[ 'Period' ]
+					figure.update_xaxes( title_text='Time' )
 				render_mathy_plotly_chart( figure, 'timeseries_lag_boost_forecast_chart',
 					'mathy_lag_boost_forecast', 'Lagged Boosting Regression Forecast', 560 )
 			else:
@@ -20802,6 +20840,11 @@ elif mode == 'Time-Series Models':
 					
 					forecast = np.asarray( forecast, dtype=float ).reshape( -1 )
 					forecast_index = np.arange( len( series ), len( series ) + len( forecast ) )
+					if isinstance( series_values.index, pd.DatetimeIndex ) and len( series_values ) > 2:
+						frequency = pd.infer_freq( series_values.index )
+						if frequency is not None:
+							forecast_index = pd.date_range( start=series_values.index[ -1 ],
+								periods=len( forecast ) + 1, freq=frequency )[ 1: ]
 					df_results = pd.DataFrame( { 'Period': forecast_index, 'Quantile': lag_quantile_value,
 							'Forecast': forecast } )
 					
@@ -20883,6 +20926,15 @@ elif mode == 'Time-Series Models':
 					figure.add_hline( y=0, line_dash='dash' )
 					render_mathy_plotly_chart( figure, 'timeseries_lag_quantile_residual_chart',
 						'mathy_lag_quantile_residual', 'Chronological Residuals', 360 )
+					figure = px.histogram( df_validation, x='Residual' )
+					render_mathy_plotly_chart( figure, 'timeseries_lag_quantile_residual_distribution',
+						'mathy_lag_quantile_residual_distribution', 'Holdout Residual Distribution', 320 )
+					if len( df_validation ) > 3 and df_validation[ 'Residual' ].std( ) > 0:
+						residual = df_validation[ 'Residual' ]
+						lags = list( range( 1, min( 21, len( residual ) - 1 ) ) )
+						figure = go.Figure( go.Bar( x=lags, y=[ residual.autocorr( lag ) for lag in lags ] ) )
+						render_mathy_plotly_chart( figure, 'timeseries_lag_quantile_residual_acf',
+							'mathy_lag_quantile_residual_acf', 'Holdout Residual Autocorrelation', 320 )
 			else:
 				st.info( 'Run Lagged Quantile Regression to view model metrics.' )
 			
@@ -20908,6 +20960,10 @@ elif mode == 'Time-Series Models':
 				figure = create_forecast_figure( series, forecast, series_col,
 					'Lagged Quantile Regression Forecast',
 					f'Quantile {lag_quantile_value:.2f}' )
+				if isinstance( series_values.index, pd.DatetimeIndex ) and not df_results.empty and pd.api.types.is_datetime64_any_dtype( df_results[ 'Period' ] ):
+					figure.data[ 0 ].x = series_values.index
+					figure.data[ 1 ].x = df_results[ 'Period' ]
+					figure.update_xaxes( title_text='Time' )
 				render_mathy_plotly_chart( figure, 'timeseries_lag_quantile_forecast_chart',
 					'mathy_lag_quantile_forecast', 'Lagged Quantile Regression Forecast', 560 )
 			else:
@@ -21004,6 +21060,11 @@ elif mode == 'Time-Series Models':
 					
 					forecast = np.asarray( forecast, dtype=float ).reshape( -1 )
 					forecast_index = np.arange( len( series ), len( series ) + len( forecast ) )
+					if isinstance( series_values.index, pd.DatetimeIndex ) and len( series_values ) > 2:
+						frequency = pd.infer_freq( series_values.index )
+						if frequency is not None:
+							forecast_index = pd.date_range( start=series_values.index[ -1 ],
+								periods=len( forecast ) + 1, freq=frequency )[ 1: ]
 					df_results = pd.DataFrame( { 'Period': forecast_index, 'Forecast': forecast } )
 					detail_rows = [ { 'Property': 'Order', 'Value': str( model.order ) },
 						{ 'Property': 'Autoregressive Order', 'Value': arima_p },
@@ -21076,6 +21137,15 @@ elif mode == 'Time-Series Models':
 					figure.add_hline( y=0, line_dash='dash' )
 					render_mathy_plotly_chart( figure, 'timeseries_arima_residual_chart',
 						'mathy_arima_residual', 'Chronological Residuals', 360 )
+					figure = px.histogram( df_validation, x='Residual' )
+					render_mathy_plotly_chart( figure, 'timeseries_arima_residual_distribution',
+						'mathy_arima_residual_distribution', 'Holdout Residual Distribution', 320 )
+					if len( df_validation ) > 3 and df_validation[ 'Residual' ].std( ) > 0:
+						residual = df_validation[ 'Residual' ]
+						lags = list( range( 1, min( 21, len( residual ) - 1 ) ) )
+						figure = go.Figure( go.Bar( x=lags, y=[ residual.autocorr( lag ) for lag in lags ] ) )
+						render_mathy_plotly_chart( figure, 'timeseries_arima_residual_acf',
+							'mathy_arima_residual_acf', 'Holdout Residual Autocorrelation', 320 )
 			else:
 				st.info( 'Run ARIMA to view model metrics.' )
 			
@@ -21100,6 +21170,10 @@ elif mode == 'Time-Series Models':
 			if len( forecast ) > 0:
 				title = f'ARIMA{(arima_p, arima_d, arima_q)} Forecast'
 				figure = create_forecast_figure( series, forecast, series_col, title )
+				if isinstance( series_values.index, pd.DatetimeIndex ) and not df_results.empty and pd.api.types.is_datetime64_any_dtype( df_results[ 'Period' ] ):
+					figure.data[ 0 ].x = series_values.index
+					figure.data[ 1 ].x = df_results[ 'Period' ]
+					figure.update_xaxes( title_text='Time' )
 				render_mathy_plotly_chart( figure, 'timeseries_arima_forecast_chart',
 					'mathy_arima_forecast', title, 560 )
 			else:
@@ -21242,6 +21316,11 @@ elif mode == 'Time-Series Models':
 					
 					forecast = np.asarray( forecast, dtype=float ).reshape( -1 )
 					forecast_index = np.arange( len( series ), len( series ) + len( forecast ) )
+					if isinstance( series_values.index, pd.DatetimeIndex ) and len( series_values ) > 2:
+						frequency = pd.infer_freq( series_values.index )
+						if frequency is not None:
+							forecast_index = pd.date_range( start=series_values.index[ -1 ],
+								periods=len( forecast ) + 1, freq=frequency )[ 1: ]
 					df_results = pd.DataFrame( { 'Period': forecast_index, 'Forecast': forecast } )
 					detail_rows = [ { 'Property': 'Order', 'Value': str( model.order ) },
 						{ 'Property': 'Seasonal Order', 'Value': str( model.seasonal_order ) },
@@ -21320,6 +21399,15 @@ elif mode == 'Time-Series Models':
 					figure.add_hline( y=0, line_dash='dash' )
 					render_mathy_plotly_chart( figure, 'timeseries_sarima_residual_chart',
 						'mathy_sarima_residual', 'Chronological Residuals', 360 )
+					figure = px.histogram( df_validation, x='Residual' )
+					render_mathy_plotly_chart( figure, 'timeseries_sarima_residual_distribution',
+						'mathy_sarima_residual_distribution', 'Holdout Residual Distribution', 320 )
+					if len( df_validation ) > 3 and df_validation[ 'Residual' ].std( ) > 0:
+						residual = df_validation[ 'Residual' ]
+						lags = list( range( 1, min( 21, len( residual ) - 1 ) ) )
+						figure = go.Figure( go.Bar( x=lags, y=[ residual.autocorr( lag ) for lag in lags ] ) )
+						render_mathy_plotly_chart( figure, 'timeseries_sarima_residual_acf',
+							'mathy_sarima_residual_acf', 'Holdout Residual Autocorrelation', 320 )
 			else:
 				st.info( 'Run SARIMA to view model metrics.' )
 			
@@ -21345,6 +21433,10 @@ elif mode == 'Time-Series Models':
 				title = ( f'SARIMA{(sarima_p, sarima_d, sarima_q)}'
 					f'{(sarima_seasonal_p, sarima_seasonal_d, sarima_seasonal_q, current_seasonal_period)} Forecast' )
 				figure = create_forecast_figure( series, forecast, series_col, title )
+				if isinstance( series_values.index, pd.DatetimeIndex ) and not df_results.empty and pd.api.types.is_datetime64_any_dtype( df_results[ 'Period' ] ):
+					figure.data[ 0 ].x = series_values.index
+					figure.data[ 1 ].x = df_results[ 'Period' ]
+					figure.update_xaxes( title_text='Time' )
 				render_mathy_plotly_chart( figure, 'timeseries_sarima_forecast_chart',
 					'mathy_sarima_forecast', title, 560 )
 			else:
