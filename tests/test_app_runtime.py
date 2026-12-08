@@ -161,12 +161,12 @@ class ApplicationRuntime( unittest.TestCase ):
 
 			app.button( key=f'{prefix}_create_dataset' ).click( ).run( )
 			self.assertFalse( app.exception, str( app.exception ) )
-			processing_sections = [ '##### Data Processing', '##### Processed Data',
-				'##### Feature Engineering' if prefix == 'classification' else '##### Dimensionality Reduction' ]
-			expected_sections = processing_sections if prefix != 'classification' else [
-				'##### Data Processing', '##### Feature Engineering' ]
+			processing_sections = [ '##### Data Preprocessing', '##### Processed Data',
+				'##### Feature Engineering & Selection' ]
+			expected_sections = [ '##### Data Preprocessing', '##### Feature Engineering & Selection' ]
 			self.assertEqual( [ item.value for item in app.markdown if item.value in
 				processing_sections ], expected_sections )
+			self.assertTrue( app.session_state[ 'df_processed' ].empty )
 			labels = [ block.label for block in [ *app.expander, *app.get( 'status' ) ] ]
 			for label in (
 					'Non-Linear Embedding', 'Locally Linear Embedding', 'Isomap',
@@ -197,7 +197,11 @@ class ApplicationRuntime( unittest.TestCase ):
 						scatter, _ = app.session_state[ 'classification_feature_charts' ][ 0 ]
 						self.assertEqual( { trace.name for trace in scatter.data }, { 'A', 'B' } )
 						self.assertEqual( len( { trace.marker.symbol for trace in scatter.data } ), 2 )
-					df_result = app.session_state[ 'df_processed' ]
+					df_result = (app.session_state[ 'df_processed' ] if prefix == 'classification' else
+						app.session_state[ f'{prefix}_pipeline_engineered' ][ 0 ])
+					if prefix != 'classification':
+						self.assertTrue( app.session_state[ 'df_processed' ].empty )
+						self.assertNotIn( '##### Processed Data', [ item.value for item in app.markdown ] )
 					coordinates = [ f'{method}_1', f'{method}_2' ]
 					self.assertEqual( list( df_result.columns ), [ 'Unselected', target ] + coordinates )
 					pd.testing.assert_frame_equal( df_result[ [ 'Unselected', target ] ],
@@ -222,7 +226,12 @@ class ApplicationRuntime( unittest.TestCase ):
 
 					app.button( key=f'{key}_reset' ).click( ).run( )
 					self.assertFalse( app.exception, str( app.exception ) )
-					pd.testing.assert_frame_equal( app.session_state[ 'df_processed' ], df_working )
+					if prefix == 'classification':
+						pd.testing.assert_frame_equal( app.session_state[ 'df_processed' ], df_working )
+					else:
+						self.assertTrue( app.session_state[ 'df_processed' ].empty )
+						self.assertIsNone( app.session_state[ f'{prefix}_pipeline_engineered' ] )
+					pd.testing.assert_frame_equal( app.session_state[ 'df_working' ], df_working )
 					self.assertEqual( app.session_state[ 'active_features' ], features )
 					if prefix == 'classification':
 						self.assertNotIn( 'classification_feature_charts', app.session_state )
