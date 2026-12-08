@@ -19815,40 +19815,154 @@ elif mode == 'Time-Series Models':
 		if st.session_state[ 'timeseries_col_box' ] not in numeric_columns:
 			st.session_state[ 'timeseries_col_box' ] = numeric_columns[ 0 ]
 		
-		st.markdown( '##### Time-Series Selection' )
-		series_col = st.selectbox( 'Select Numeric Time-Series Column', numeric_columns,
-			key='timeseries_col_box' )
-		
-		series_values = pd.to_numeric( df_dataset[ series_col ], errors='coerce' )
-		series_values = series_values.replace( [ np.inf, -np.inf ], np.nan )
-		invalid_observations = int( series_values.isna( ).sum( ) )
-		if invalid_observations > 0:
-			st.warning( f'⚠️ The selected series contains {invalid_observations:,} missing, '
-			            'infinite, or nonnumeric observation(s). Resolve them before forecasting '
-			            'to preserve temporal spacing.' )
+		st.markdown( '##### Data Shaping' )
+		ts_c1, ts_c2 = st.columns( 2, border=True )
+		with ts_c1:
+			series_col = st.selectbox( 'Select Numeric Time-Series Column', numeric_columns,
+				key='timeseries_col_box' )
+		with ts_c2:
+			time_col = st.selectbox( 'Time Axis', [ None ] + [ column for column in
+				df_dataset.columns if column != series_col ],
+				format_func=lambda column: 'Observation order' if column is None else str( column ),
+				key='timeseries_time_column' )
+		shape_signature = (timeseries_source_signature, series_col, time_col)
+		if st.session_state.get( 'timeseries_shape_signature' ) != shape_signature:
+			st.session_state.pop( 'timeseries_working_data', None )
+			st.session_state.pop( 'timeseries_processed_data', None )
+			st.session_state.pop( 'timeseries_engineered_data', None )
+		create_col, reset_col = st.columns( 2 )
+		with create_col:
+			create_working = st.button( 'Create Working Dataset', icon='➕',
+				key='timeseries_create_dataset', use_container_width=True )
+		with reset_col:
+			reset_working = st.button( 'Reset Working Dataset', icon='🔁',
+				key='timeseries_reset_working', use_container_width=True )
+		if reset_working:
+			for key in [ 'timeseries_working_data', 'timeseries_processed_data',
+				'timeseries_engineered_data', 'timeseries_shape_signature' ]:
+				st.session_state.pop( key, None )
+			st.info( 'Create a working dataset to continue.' )
 			st.stop( )
-		
+		if create_working or (time_col is None and 'timeseries_shape_signature' not in st.session_state):
+			df_working = df_dataset[ [ series_col ] ].copy( )
+			if time_col is not None:
+				time_index = pd.to_datetime( df_dataset[ time_col ], errors='coerce' )
+				if time_index.isna( ).any( ) or time_index.duplicated( ).any( ):
+					st.error( 'Time values must be valid and unique. Resolve duplicates before forecasting.' )
+					st.stop( )
+				df_working.index = pd.DatetimeIndex( time_index, name=time_col )
+				df_working = df_working.sort_index( )
+				if len( df_working ) > 2 and pd.infer_freq( df_working.index ) is None:
+					st.warning( 'Irregular or missing time periods detected. Forecasts use observation steps, not calendar intervals.' )
+			st.session_state[ 'timeseries_working_data' ] = df_working.copy( )
+			st.session_state[ 'timeseries_shape_signature' ] = shape_signature
+			st.session_state.pop( 'timeseries_processed_data', None )
+			st.session_state.pop( 'timeseries_engineered_data', None )
+		df_working = st.session_state.get( 'timeseries_working_data' )
+		if df_working is None:
+			st.info( 'Create a working dataset to continue.' )
+			st.stop( )
+		blue_divider( )
+		st.markdown( '##### Working Data' )
+		render_data_editor( df_working, key='timeseries_working_data_table', disabled=True )
+		blue_divider( )
+		st.markdown( '##### Data Preprocessing' )
+		with st.expander( 'Missing Values & Temporal Transformation' ):
+			pc1, pc2 = st.columns( 2, border=True )
+			with pc1:
+				missing_method = st.selectbox( 'Missing Value Treatment',
+					[ 'None', 'Forward fill' ], key='timeseries_missing_method' )
+			with pc2:
+				transform_method = st.selectbox( 'Transformation', [ 'None', 'Log', 'First difference' ],
+					key='timeseries_transform_method' )
+			apply_col, reset_col = st.columns( 2 )
+			with apply_col:
+				if st.button( 'Apply', icon='✔️', key='timeseries_preprocess_apply',
+					use_container_width=True ):
+					try:
+						values = pd.to_numeric( df_working[ series_col ], errors='coerce' ).replace(
+							[ np.inf, -np.inf ], np.nan )
+						if missing_method == 'Forward fill':
+							values = values.ffill( )
+						if transform_method == 'Log':
+							if (values <= 0).any( ):
+								raise ValueError( 'Log transformation requires positive values.' )
+							values = np.log( values )
+						elif transform_method == 'First difference':
+							values = values.diff( ).iloc[ 1: ]
+						if values.isna( ).any( ):
+							raise ValueError( 'Unresolved missing values remain; temporal spacing cannot be preserved.' )
+						if missing_method != 'None' or transform_method != 'None':
+							st.session_state[ 'timeseries_processed_data' ] = values.to_frame( series_col )
+							st.session_state[ 'timeseries_applied_transform' ] = transform_method
+							st.session_state.pop( 'timeseries_engineered_data', None )
+					except ValueError as ex:
+						st.error( str( ex ) )
+			with reset_col:
+				if st.button( 'Reset', icon='🔁', key='timeseries_preprocess_reset',
+					use_container_width=True ):
+					st.session_state.pop( 'timeseries_processed_data', None )
+					st.session_state.pop( 'timeseries_engineered_data', None )
+					st.session_state.pop( 'timeseries_applied_transform', None )
+		df_processed = st.session_state.get( 'timeseries_processed_data' )
+		if df_processed is not None:
+			st.markdown( '##### Processed Data' )
+			render_data_editor( df_processed, key='timeseries_processed_data_table', disabled=True )
+		df_series = df_processed if df_processed is not None else df_working
+		series_values = pd.to_numeric( df_series[ series_col ], errors='coerce' ).replace(
+			[ np.inf, -np.inf ], np.nan )
+		blue_divider( )
+		st.markdown( '##### Feature Engineering & Selection' )
+		st.caption( 'Lagged estimators construct their own lag matrices. The selected lag order below '
+			'is applied to all three lagged estimators; ARIMA and SARIMA retain ordered univariate input.' )
+		with st.expander( 'Lag Features' ):
+			lag_order = st.number_input( 'Lag Order', min_value=1, max_value=max( 1, len( series_values ) - 1 ),
+				value=min( 5, max( 1, len( series_values ) - 1 ) ), key='timeseries_engineering_lag' )
+			apply_col, reset_col = st.columns( 2 )
+			with apply_col:
+				if st.button( 'Apply', icon='✔️', key='timeseries_engineering_apply', use_container_width=True ):
+					if series_values.isna( ).any( ):
+						st.error( 'Resolve invalid observations before generating lag features.' )
+					else:
+						df_lagged = pd.DataFrame( { 'Target': series_values } )
+						for lag in range( 1, lag_order + 1 ):
+							df_lagged[ f'Lag {lag}' ] = series_values.shift( lag )
+						st.session_state[ 'timeseries_engineered_data' ] = df_lagged.iloc[ lag_order: ].copy( )
+						st.session_state[ 'timeseries_applied_lag' ] = lag_order
+						for key in ( 'timeseries_lag_linear_lag', 'timeseries_lag_boost_lag',
+							'timeseries_lag_quantile_lag' ):
+							st.session_state[ key ] = lag_order
+			with reset_col:
+				if st.button( 'Reset', icon='🔁', key='timeseries_engineering_reset', use_container_width=True ):
+					st.session_state.pop( 'timeseries_engineered_data', None )
+					st.session_state.pop( 'timeseries_applied_lag', None )
+		df_engineered = st.session_state.get( 'timeseries_engineered_data' )
+		if df_engineered is not None:
+			st.markdown( '##### Engineered Data' )
+			render_data_editor( df_engineered, key='timeseries_engineered_data_table', disabled=True )
+			figure = px.line( df_engineered, y=df_engineered.columns.tolist( )[: 6 ] )
+			render_mathy_plotly_chart( figure, 'timeseries_engineered_chart',
+				'mathy_timeseries_engineered', 'Lagged Series', 360 )
+		if series_values.isna( ).any( ):
+			st.warning( 'Resolve missing or invalid observations before forecasting to preserve temporal spacing.' )
+			st.stop( )
 		series = series_values.to_numpy( dtype=float )
-		if series.ndim != 1:
-			st.warning( '⚠️ The selected column could not be converted to a one-dimensional series.' )
-			st.stop( )
-		
 		if len( series ) < 10:
-			st.warning( '⚠️ Selected series must contain at least 10 valid observations.' )
+			st.warning( 'Selected series must contain at least 10 valid observations.' )
 			st.stop( )
-		
 		series_signature = int( pd.util.hash_pandas_object( series_values, index=True ).sum( ) )
 		st.session_state[ 'timeseries_column' ] = series_col
 		st.session_state[ 'timeseries_series' ] = series.copy( )
-		df_timeseries_summary = pd.DataFrame(
-			[ { 'Series': series_col, 'Observations': len( series ),
-				'Minimum': float( np.min( series ) ), 'Maximum': float( np.max( series ) ),
-				'Mean': float( np.mean( series ) ),
-				'Standard Deviation': float( np.std( series ) ) } ] )
-		
-		render_data_editor( df_timeseries_summary, use_container_width=True, hide_index=True,
-			disabled=True )
-		
+		blue_divider( )
+		st.markdown( '##### Training Data' )
+		st.caption( 'Ordered series supplied to the forecasting wrappers. Lagged models derive their '
+			'predictor matrix internally. Metrics from full-series fitting are in-sample.' )
+		render_data_editor( series_values.to_frame( series_col ), key='timeseries_training_data', disabled=True )
+		if df_processed is not None:
+			st.caption( f"Forecasts are reported on the applied {st.session_state.get( 'timeseries_applied_transform', 'None' )} scale." )
+		blue_divider( )
+		st.markdown( '##### Model Training' )
+
 		# ------------------------------------------------------------------
 		# LAGGED LINEAR REGRESSION
 		# ------------------------------------------------------------------
