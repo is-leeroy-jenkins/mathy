@@ -16644,24 +16644,88 @@ elif mode == 'Regression Models':
 		model = st.session_state.get( 'model', None )
 		X_test = st.session_state.get( 'X_test', None )
 		y_test = st.session_state.get( 'y_test', None )
-		
-		if model is None or X_test is None or y_test is None:
+		y_prediction = st.session_state.get( 'y_prediction', None )
+		if model is None or X_test is None or y_test is None or y_prediction is None:
 			st.stop( )
-		
+
+		# ------------------------------------------------------------------
+		# MODEL PERFORMANCE
+		# ------------------------------------------------------------------
+		blue_divider( )
+		st.markdown( '##### Model Performance' )
+		render_data_editor( st.session_state[ 'df_scores' ], key='regression_performance_scores',
+			use_container_width=True, disabled=True )
+		X_train = st.session_state.get( 'X_train' )
+		y_train = st.session_state.get( 'y_train' )
+		if X_train is not None and y_train is not None:
+			training_prediction = model.predict( X_train )
+			model.prediction = y_prediction.copy( )
+			df_profile = pd.DataFrame( [
+				{ 'Partition': partition,
+					'MAE': np.mean( np.abs( actual - predicted ) ),
+					'RMSE': np.sqrt( np.mean( (actual - predicted) ** 2 ) ),
+					'R²': r2_score( actual, predicted ) if len( actual ) > 1 and
+						np.ptp( actual ) > 0 else np.nan }
+				for partition, actual, predicted in ( ('Training', y_train, training_prediction),
+					('Testing', y_test, y_prediction) ) ] )
+			st.markdown( '###### Regression Performance Profile' )
+			metric_columns = st.columns( 3, border=True )
+			for container, metric in zip( metric_columns, [ 'MAE', 'RMSE', 'R²' ] ):
+				with container:
+					figure = px.bar( df_profile, x='Partition', y=metric, color='Partition',
+						color_discrete_sequence=[ '#60A5FA', '#2DD4BF' ], text_auto='.3g' )
+					figure.update_layout( showlegend=False )
+					render_mathy_plotly_chart( figure, f'regression_profile_{metric}',
+						f'mathy_regression_profile_{metric}', metric, 300 )
+
 		# ------------------------------------------------------------------
 		# PREDICTIONS
 		# ------------------------------------------------------------------
 		blue_divider( )
 		st.markdown( '##### Predictions' )
-		y_prediction = model.predict( X_test )
-		df_predictions = pd.DataFrame(
-			{ 'Observed': y_test, 'Predicted': y_prediction, 'Residual': y_test - y_prediction } )
-		
-		st.session_state[ 'y_prediction' ] = y_prediction.copy( )
-		st.session_state[ 'df_predictions' ] = df_predictions.copy( )
-		
-		render_data_editor( df_predictions, use_container_width=True )
-		
+		df_predictions = pd.DataFrame( { 'Observed': y_test, 'Predicted': y_prediction,
+			'Residual': y_test - y_prediction } )
+		render_data_editor( df_predictions, key='regression_predictions_table',
+			use_container_width=True, disabled=True )
+
+		# ------------------------------------------------------------------
+		# RESIDUAL ANALYSIS
+		# ------------------------------------------------------------------
+		blue_divider( )
+		st.markdown( '##### Residual Analysis' )
+		residual_c1, residual_c2 = st.columns( 2, border=True )
+		with residual_c1:
+			figure = px.scatter( df_predictions, x='Predicted', y='Residual' )
+			figure.add_hline( y=0, line_dash='dash' )
+			render_mathy_plotly_chart( figure, 'regression_residual_fitted_chart',
+				'mathy_regression_residual_fitted', 'Residuals vs Fitted', 360 )
+		with residual_c2:
+			figure = px.histogram( df_predictions, x='Residual' )
+			render_mathy_plotly_chart( figure, 'regression_residual_distribution_chart',
+				'mathy_regression_residual_distribution', 'Residual Distribution', 360 )
+		if len( y_test ) > 2 and np.ptp( df_predictions[ 'Residual' ] ) > 0:
+			(theoretical, ordered), (slope, intercept, correlation) = stats.probplot(
+				df_predictions[ 'Residual' ], dist='norm' )
+			figure = go.Figure( go.Scatter( x=theoretical, y=ordered, mode='markers', name='Residuals' ) )
+			figure.add_trace( go.Scatter( x=theoretical, y=slope * theoretical + intercept,
+				mode='lines', name='Reference', line={ 'dash': 'dash' } ) )
+			render_mathy_plotly_chart( figure, 'regression_residual_qq_chart',
+				'mathy_regression_residual_qq', 'Residual Q-Q Plot', 360 )
+		df_errors = df_predictions.assign( Absolute_Error=df_predictions[ 'Residual' ].abs( ) )
+		df_errors = df_errors.sort_values( 'Absolute_Error', ascending=False )
+		st.markdown( '###### Largest Prediction Errors' )
+		render_data_editor( df_errors, key='regression_largest_errors', disabled=True )
+		if X_test.shape[ 1 ] == len( active_features ):
+			error_feature = st.selectbox( 'Error Analysis Feature', active_features,
+				key='regression_error_feature' )
+			df_error_feature = pd.DataFrame( { 'Feature Value': X_test[ :, active_features.index( error_feature ) ],
+				'Residual': df_predictions[ 'Residual' ], 'Observed': y_test, 'Predicted': y_prediction } )
+			figure = px.scatter( df_error_feature, x='Feature Value', y='Residual',
+				hover_data=[ 'Observed', 'Predicted' ], labels={ 'Feature Value': error_feature } )
+			figure.add_hline( y=0, line_dash='dash' )
+			render_mathy_plotly_chart( figure, 'regression_error_feature_chart',
+				'mathy_regression_error_feature', 'Prediction Errors by Feature', 360 )
+
 		# ------------------------------------------------------------------
 		# MODEL DETAILS
 		# ------------------------------------------------------------------
@@ -16693,7 +16757,7 @@ elif mode == 'Regression Models':
 				weights = model.weights
 				if weights is not None:
 					df_weights = pd.DataFrame(
-						{ 'Feature': features, 'Weight': np.asarray( weights ).reshape( -1 ) } )
+						{ 'Feature': active_features, 'Weight': np.asarray( weights ).reshape( -1 ) } )
 					st.caption( 'Coefficients' )
 					render_data_editor( df_weights, use_container_width=True )
 			except Exception:
