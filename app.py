@@ -10859,17 +10859,99 @@ elif mode == 'Classification Models':
 		# ------------------------------------------------------------------
 		blue_divider( )
 		st.markdown( '##### Misclassification Analysis' )
-		df_errors = pd.DataFrame( { 'Actual': y_test, 'Predicted': y_prediction } )
-		df_errors = df_errors.loc[ df_errors[ 'Actual' ] != df_errors[ 'Predicted' ] ]
-		if df_errors.empty:
+		error_mask = y_test != y_prediction
+		error_count = np.count_nonzero( error_mask )
+		if not error_count:
 			st.success( 'No misclassifications in the evaluation partition.' )
 		else:
-			df_errors = df_errors.value_counts( ).rename( 'Count' ).reset_index( )
-			df_errors[ 'Error' ] = df_errors[ 'Actual' ].astype( str ) + ' → ' + df_errors[ 'Predicted' ].astype( str )
-			figure = px.bar( df_errors, x='Count', y='Error', orientation='h', text_auto=True )
-			figure.update_yaxes( autorange='reversed' )
-			render_mathy_plotly_chart( figure, 'classification_error_pairs_chart',
-				'mathy_classification_error_pairs', 'Misclassification Analysis', 500 )
+			df_errors = pd.DataFrame( { 'Actual': y_test[ error_mask ],
+				'Predicted': y_prediction[ error_mask ] } )
+			df_pairs = df_errors.value_counts( ).rename( 'Count' ).reset_index( )
+			df_pairs[ 'Share of Errors (%)' ] = 100 * df_pairs[ 'Count' ] / error_count
+			st.caption( f'{error_count:,} of {len( y_test ):,} test observations misclassified '
+				f'({error_count / len( y_test ):0.2%}); {len( df_pairs ):,} distinct error pairs.' )
+			render_data_editor( df_pairs, use_container_width=True,
+				key='classification_error_pairs_table' )
+			if model.test_indices is None or len( model.test_indices ) != len( y_test ):
+				st.info( 'Retrain the model to capture evaluation observation identifiers.' )
+			else:
+				feature_names = df_trained.columns[ :-1 ].tolist( )
+				df_observations = pd.DataFrame( X_test, columns=feature_names )
+				# Keep diagnostic metadata separate from feature names that may collide.
+				metadata_names = [ 'Observation', 'Model Row', 'Actual Class', 'Predicted Class', 'Outcome' ]
+				for index, name in enumerate( metadata_names ):
+					while name in df_observations.columns or name in metadata_names[ :index ]:
+						name = f'_{name}'
+					metadata_names[ index ] = name
+				observation_name, position_name, actual_name, predicted_name, outcome_name = metadata_names
+				df_observations.insert( 0, observation_name, df_trained.index.take( model.test_indices ) )
+				df_observations.insert( 1, position_name, model.test_indices )
+				df_observations[ actual_name ] = y_test
+				df_observations[ predicted_name ] = y_prediction
+				df_observations[ outcome_name ] = np.where( error_mask, 'Incorrect', 'Correct' )
+				st.markdown( '###### Misclassified Test Observations' )
+				render_data_editor( df_observations.loc[ error_mask ].copy( ), use_container_width=True,
+					key='classification_error_observations_table' )
+				st.markdown( '###### Classification Errors by Feature' )
+				axis1, axis2 = st.columns( 2 )
+				with axis1:
+					error_x = st.selectbox( 'X Feature', feature_names,
+						key='classification_error_x' )
+				with axis2:
+					error_y = st.selectbox( 'Y Feature', feature_names,
+						index=min( 1, len( feature_names ) - 1 ), key='classification_error_y' )
+				df_plot = df_observations.copy( )
+				df_plot[ actual_name ] = df_plot[ actual_name ].astype( str )
+				df_plot[ predicted_name ] = df_plot[ predicted_name ].astype( str )
+				hover_columns = [ observation_name, position_name, actual_name, predicted_name ]
+				if len( feature_names ) == 1 or error_x == error_y:
+					figure = px.strip( df_plot, x=error_x, y=actual_name,
+						color=outcome_name, hover_data=hover_columns,
+						color_discrete_map={ 'Correct': '#60A5FA', 'Incorrect': '#DC2626' } )
+				else:
+					figure = px.scatter( df_plot, x=error_x, y=error_y, color=actual_name,
+						symbol=outcome_name, hover_data=hover_columns,
+						symbol_map={ 'Correct': 'circle', 'Incorrect': 'x' } )
+					for trace in figure.data:
+						if trace.marker.symbol == 'x':
+							trace.update( marker={ 'size': 13, 'line': { 'width': 2, 'color': '#DC2626' } } )
+						else:
+							trace.update( marker={ 'size': 7, 'opacity': 0.65 } )
+				render_mathy_plotly_chart( figure, 'classification_error_pairs_chart',
+					'mathy_classification_error_pairs', 'Classification Errors by Feature', 400 )
+
+		if isinstance( model, classification_model.LeastSquares ):
+			with st.expander( 'Least Squares Diagnostics', expanded=False ):
+				st.caption( f'Estimation method: {model.method} | Fit intercept: {model.fit_intercept} | '
+					f'Weighting: {model.weighting} | Parallel jobs: {model.n_jobs}' )
+				df_coefficients = pd.DataFrame( model.weights.T,
+					index=df_trained.columns[ :-1 ], columns=[ str( label ) for label in model.labels ] )
+				df_coefficients = df_coefficients.rename_axis( 'Feature' ).reset_index( )
+				render_data_editor( df_coefficients, use_container_width=True,
+					key='classification_least_squares_coefficients' )
+				figure = px.bar( df_coefficients.melt( id_vars='Feature', var_name='Class',
+					value_name='Coefficient' ), x='Coefficient', y='Feature', color='Class',
+					barmode='group', orientation='h' )
+				render_mathy_plotly_chart( figure, 'classification_least_squares_coefficients_chart',
+					'mathy_classification_least_squares_coefficients', 'Class Coefficients', 400 )
+				intercepts = model.model.intercept_
+				if model.method == 'iterative' and len( model.labels ) == 2:
+					intercepts = np.concatenate( ( -intercepts, intercepts ) )
+				if np.ndim( intercepts ) == 0:
+					intercepts = np.full( len( model.labels ), intercepts )
+				df_diagnostics = pd.DataFrame( { 'Class': model.labels, 'Intercept': intercepts } )
+				if model.residual_sum_squares is not None:
+					df_diagnostics[ 'Training Residual Sum of Squares' ] = model.residual_sum_squares
+				render_data_editor( df_diagnostics, use_container_width=True,
+					key='classification_least_squares_diagnostics' )
+				if model.method in ( 'ols', 'weighted' ) and not model.positive:
+					singular = model.model.singular_
+					condition = singular[ 0 ] / singular[ -1 ] if singular[ -1 ] > 0 else np.inf
+					st.caption( f'Matrix rank: {model.model.rank_} | Singular-value ratio: {condition:0.4g}' )
+					render_data_editor( pd.DataFrame( { 'Singular Value': singular } ),
+						use_container_width=True, key='classification_least_squares_singular_values' )
+				elif model.method == 'iterative':
+					st.caption( f'Convergence iterations: {model.iterations}' )
 
 		# ------------------------------------------------------------------
 		# Advanced Classification Diagnostics
