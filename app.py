@@ -71,7 +71,9 @@ from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
 from sklearn.utils.multiclass import type_of_target
 from sklearn.naive_bayes import GaussianNB
 from sklearn.metrics import (confusion_matrix, roc_curve, auc, r2_score, accuracy_score,
-                             precision_score, recall_score, f1_score)
+                             precision_score, recall_score, f1_score, balanced_accuracy_score,
+	precision_recall_fscore_support, precision_recall_curve, average_precision_score)
+from sklearn.calibration import calibration_curve
 
 try:
 	from xgboost import XGBClassifier
@@ -8045,6 +8047,7 @@ elif mode == 'Classification Models':
 						
 						st.session_state[ 'elapsed_seconds' ] = elapsed_seconds
 						st.session_state[ 'model' ] = model
+						st.session_state[ 'classification_trained_data' ] = df_model.copy( )
 						st.session_state[ 'y_prediction' ] = y_prediction.copy( )
 						st.session_state[ 'X_train' ] = np.asarray( X_train ).copy( )
 						st.session_state[ 'X_test' ] = np.asarray( X_test ).copy( )
@@ -8061,11 +8064,7 @@ elif mode == 'Classification Models':
 				st.caption( 'Description', width='stretch', text_alignment='left',
 					help=cfg.LEAST_SQUARES_CLASSIFIER )
 				
-				least_squares_defaults = { 'classification_least_squares_alpha': 0.000100,
-					'classification_least_squares_eta': 0.010000,
-					'classification_least_squares_iters': 1000,
-					'classification_least_squares_shuffle': False,
-					'classification_least_squares_penalty': 'l2',
+				least_squares_defaults = { 'classification_least_squares_fit_intercept': True,
 					'classification_least_squares_test_size': 20,
 					'classification_least_squares_random_state': 42 }
 				
@@ -8106,31 +8105,11 @@ elif mode == 'Classification Models':
 				ls_c1, ls_c2, ls_c3 = st.columns( [ 0.34, 0.33, 0.33 ], border=True )
 				with ls_c1:
 					st.markdown( '###### 🎚️ Hyper Parameters' )
-					least_squares_alpha = st.number_input( 'Alpha', min_value=0.000001,
-						value=float( st.session_state[ 'classification_least_squares_alpha' ] ),
-						step=0.000100, format='%.6f', key='classification_least_squares_alpha' )
-					
-					least_squares_eta = st.number_input( 'Eta', min_value=0.000001,
-						value=float( st.session_state[ 'classification_least_squares_eta' ] ),
-						step=0.010000, format='%.6f', key='classification_least_squares_eta' )
-					
-					least_squares_iters = st.number_input( 'Iterations', min_value=1,
-						value=int( st.session_state[ 'classification_least_squares_iters' ] ),
-						step=1, key='classification_least_squares_iters' )
-				
+					least_squares_fit_intercept = st.checkbox( 'Fit Intercept',
+						key='classification_least_squares_fit_intercept' )
+
 				with ls_c2:
-					st.markdown( '###### 🚦 Regularization / Split' )
-					least_squares_shuffle = st.checkbox( 'Shuffle',
-						value=bool( st.session_state[ 'classification_least_squares_shuffle' ] ),
-						key='classification_least_squares_shuffle' )
-					
-					least_squares_penalty = st.selectbox( 'Penalty',
-						options=[ None, 'l2', 'l1', 'elasticnet' ],
-						index=[ None, 'l2', 'l1', 'elasticnet' ].index(
-							st.session_state[ 'classification_least_squares_penalty' ] ),
-						format_func=lambda value: 'None' if value is None else str( value ),
-						key='classification_least_squares_penalty' )
-					
+					st.markdown( '###### 🚦 Data Split' )
 					least_squares_test_size = st.slider( 'Test Set Size (%)', min_value=10,
 						max_value=30, step=1,
 						value=int( st.session_state[ 'classification_least_squares_test_size' ] ),
@@ -8181,11 +8160,8 @@ elif mode == 'Classification Models':
 						start_time = time.perf_counter( )
 						
 						model = classification_model.LeastSquares(
-							alpha=float( least_squares_alpha ), eta=float( least_squares_eta ),
-							iters=int( least_squares_iters ), shuffle=bool(
-								least_squares_shuffle ),
-							penalty=least_squares_penalty,
-							random=int( least_squares_random_state ) )
+							fit_intercept=least_squares_fit_intercept,
+							random=least_squares_random_state )
 						
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( least_squares_test_size ),
@@ -8214,6 +8190,7 @@ elif mode == 'Classification Models':
 						
 						st.session_state[ 'elapsed_seconds' ] = elapsed_seconds
 						st.session_state[ 'model' ] = model
+						st.session_state[ 'classification_trained_data' ] = df_model.copy( )
 						st.session_state[ 'y_prediction' ] = y_prediction.copy( )
 						st.session_state[ 'X_train' ] = np.asarray( X_train ).copy( )
 						st.session_state[ 'X_test' ] = np.asarray( X_test ).copy( )
@@ -8352,6 +8329,7 @@ elif mode == 'Classification Models':
 							{ 'Actual': y_test, 'Predicted': y_prediction } )
 						st.session_state[ 'elapsed_seconds' ] = elapsed_seconds
 						st.session_state[ 'model' ] = model
+						st.session_state[ 'classification_trained_data' ] = df_model.copy( )
 						st.session_state[ 'y_prediction' ] = y_prediction.copy( )
 						st.session_state[ 'X_train' ] = X_train.copy( )
 						st.session_state[ 'X_test' ] = X_test.copy( )
@@ -8508,6 +8486,7 @@ elif mode == 'Classification Models':
 						
 						st.session_state[ 'elapsed_seconds' ] = elapsed_seconds
 						st.session_state[ 'model' ] = model
+						st.session_state[ 'classification_trained_data' ] = df_model.copy( )
 						st.session_state[ 'y_prediction' ] = y_prediction.copy( )
 						st.session_state[ 'X_train' ] = np.asarray( X_train ).copy( )
 						st.session_state[ 'X_test' ] = np.asarray( X_test ).copy( )
@@ -8527,7 +8506,7 @@ elif mode == 'Classification Models':
 					help=cfg.LASSO_CLASSIFIER )
 				
 				lasso_defaults = { 'classification_lasso_alpha': 1.000000,
-					'classification_lasso_iters': 500, 'classification_lasso_threshold': 0.500000,
+					'classification_lasso_iters': 500,
 					'classification_lasso_selection': 'random',
 					'classification_lasso_test_size': 20, 'classification_lasso_random_state': 42 }
 				
@@ -8576,11 +8555,6 @@ elif mode == 'Classification Models':
 						value=int( st.session_state[ 'classification_lasso_iters' ] ), step=1,
 						key='classification_lasso_iters' )
 					
-					lasso_threshold = st.number_input( 'Threshold', min_value=0.000000,
-						max_value=1.000000,
-						value=float( st.session_state[ 'classification_lasso_threshold' ] ),
-						step=0.050000, format='%.6f', key='classification_lasso_threshold' )
-				
 				with lasso_c2:
 					st.markdown( '###### ↔️ Selection / Split' )
 					lasso_selection = st.selectbox( 'Selection', options=[ 'cyclic', 'random' ],
@@ -8640,7 +8614,7 @@ elif mode == 'Classification Models':
 						
 						model = classification_model.Lasso( alpha=float( lasso_alpha ),
 							iters=int( lasso_iters ), rando=int( lasso_random_state ),
-							threshold=float( lasso_threshold ), selection=str( lasso_selection ) )
+							selection=lasso_selection )
 						
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( lasso_test_size ), random=int( lasso_random_state ) )
@@ -8668,6 +8642,7 @@ elif mode == 'Classification Models':
 						
 						st.session_state[ 'elapsed_seconds' ] = elapsed_seconds
 						st.session_state[ 'model' ] = model
+						st.session_state[ 'classification_trained_data' ] = df_model.copy( )
 						st.session_state[ 'y_prediction' ] = y_prediction.copy( )
 						st.session_state[ 'X_train' ] = np.asarray( X_train ).copy( )
 						st.session_state[ 'X_test' ] = np.asarray( X_test ).copy( )
@@ -8866,6 +8841,7 @@ elif mode == 'Classification Models':
 						
 						st.session_state[ 'elapsed_seconds' ] = elapsed_seconds
 						st.session_state[ 'model' ] = model
+						st.session_state[ 'classification_trained_data' ] = df_model.copy( )
 						st.session_state[ 'y_prediction' ] = y_prediction.copy( )
 						st.session_state[ 'X_train' ] = np.asarray( X_train ).copy( )
 						st.session_state[ 'X_test' ] = np.asarray( X_test ).copy( )
@@ -9053,6 +9029,7 @@ elif mode == 'Classification Models':
 						
 						st.session_state[ 'elapsed_seconds' ] = elapsed_seconds
 						st.session_state[ 'model' ] = model
+						st.session_state[ 'classification_trained_data' ] = df_model.copy( )
 						st.session_state[ 'y_prediction' ] = y_prediction.copy( )
 						st.session_state[ 'X_train' ] = np.asarray( X_train ).copy( )
 						st.session_state[ 'X_test' ] = np.asarray( X_test ).copy( )
@@ -9221,6 +9198,7 @@ elif mode == 'Classification Models':
 						
 						st.session_state[ 'elapsed_seconds' ] = elapsed_seconds
 						st.session_state[ 'model' ] = model
+						st.session_state[ 'classification_trained_data' ] = df_model.copy( )
 						st.session_state[ 'y_prediction' ] = y_prediction.copy( )
 						st.session_state[ 'X_train' ] = np.asarray( X_train ).copy( )
 						st.session_state[ 'X_test' ] = np.asarray( X_test ).copy( )
@@ -9394,6 +9372,7 @@ elif mode == 'Classification Models':
 						
 						st.session_state[ 'elapsed_seconds' ] = elapsed_seconds
 						st.session_state[ 'model' ] = model
+						st.session_state[ 'classification_trained_data' ] = df_model.copy( )
 						st.session_state[ 'y_prediction' ] = y_prediction.copy( )
 						st.session_state[ 'X_train' ] = np.asarray( X_train ).copy( )
 						st.session_state[ 'X_test' ] = np.asarray( X_test ).copy( )
@@ -9565,6 +9544,7 @@ elif mode == 'Classification Models':
 						
 						st.session_state[ 'elapsed_seconds' ] = elapsed_seconds
 						st.session_state[ 'model' ] = model
+						st.session_state[ 'classification_trained_data' ] = df_model.copy( )
 						st.session_state[ 'y_prediction' ] = y_prediction.copy( )
 						st.session_state[ 'y_predictions' ] = y_prediction.copy( )
 						st.session_state[ 'X_train' ] = np.asarray( X_train ).copy( )
@@ -9725,6 +9705,7 @@ elif mode == 'Classification Models':
 						
 						st.session_state[ 'elapsed_seconds' ] = elapsed_seconds
 						st.session_state[ 'model' ] = model
+						st.session_state[ 'classification_trained_data' ] = df_model.copy( )
 						st.session_state[ 'y_prediction' ] = y_prediction.copy( )
 						st.session_state[ 'y_predictions' ] = y_prediction.copy( )
 						st.session_state[ 'X_train' ] = np.asarray( X_train ).copy( )
@@ -9876,6 +9857,7 @@ elif mode == 'Classification Models':
 						
 						st.session_state[ 'elapsed_seconds' ] = elapsed_seconds
 						st.session_state[ 'model' ] = model
+						st.session_state[ 'classification_trained_data' ] = df_model.copy( )
 						st.session_state[ 'y_prediction' ] = y_prediction.copy( )
 						st.session_state[ 'y_predictions' ] = y_prediction.copy( )
 						st.session_state[ 'X_train' ] = np.asarray( X_train ).copy( )
@@ -10015,6 +9997,7 @@ elif mode == 'Classification Models':
 						
 						st.session_state[ 'elapsed_seconds' ] = elapsed_seconds
 						st.session_state[ 'model' ] = model
+						st.session_state[ 'classification_trained_data' ] = df_model.copy( )
 						st.session_state[ 'y_prediction' ] = y_prediction.copy( )
 						st.session_state[ 'y_predictions' ] = y_prediction.copy( )
 						st.session_state[ 'X_train' ] = np.asarray( X_train ).copy( )
@@ -10211,6 +10194,7 @@ elif mode == 'Classification Models':
 						
 						st.session_state[ 'elapsed_seconds' ] = elapsed_seconds
 						st.session_state[ 'model' ] = model
+						st.session_state[ 'classification_trained_data' ] = df_model.copy( )
 						st.session_state[ 'y_prediction' ] = y_prediction.copy( )
 						st.session_state[ 'y_predictions' ] = y_prediction.copy( )
 						st.session_state[ 'X_train' ] = np.asarray( X_train ).copy( )
@@ -10414,6 +10398,7 @@ elif mode == 'Classification Models':
 						
 						st.session_state[ 'elapsed_seconds' ] = elapsed_seconds
 						st.session_state[ 'model' ] = model
+						st.session_state[ 'classification_trained_data' ] = df_model.copy( )
 						st.session_state[ 'y_prediction' ] = y_prediction.copy( )
 						st.session_state[ 'y_predictions' ] = y_prediction.copy( )
 						st.session_state[ 'X_train' ] = np.asarray( X_train ).copy( )
@@ -10596,6 +10581,7 @@ elif mode == 'Classification Models':
 						
 						st.session_state[ 'elapsed_seconds' ] = elapsed_seconds
 						st.session_state[ 'model' ] = model
+						st.session_state[ 'classification_trained_data' ] = df_model.copy( )
 						st.session_state[ 'y_prediction' ] = y_prediction.copy( )
 						st.session_state[ 'y_predictions' ] = y_prediction.copy( )
 						st.session_state[ 'X_train' ] = np.asarray( X_train ).copy( )
@@ -10609,210 +10595,270 @@ elif mode == 'Classification Models':
 					except Exception as ex:
 						st.error( f'Multi-Layer Perceptron training failed: {ex}' )
 		
-		if st.session_state.get( 'model', None ) is None:
-			st.stop( )
-		
 		# ------------------------------------------------------------------
 		# Performance Metrics & Visualizations
 		# ------------------------------------------------------------------
-		target_count = int( st.session_state.get( 'target_count', 0 ) )
-		model = st.session_state.get( 'model', None )
-		X_test = st.session_state.get( 'X_test', None )
-		y_test = st.session_state.get( 'y_test', None )
-		y_prediction = st.session_state.get( 'y_prediction', None )
-		if y_prediction is None:
-			y_prediction = st.session_state.get( 'y_prediction', None )
-		
-		df_scores = st.session_state.get( 'df_scores', pd.DataFrame( ) )
-		df_predictions = st.session_state.get( 'df_predictions', pd.DataFrame( ) )
-		elapsed_seconds = float( st.session_state.get( 'elapsed_seconds', 0.0 ) )
-		has_metric_frame = (isinstance( df_scores,
-			pd.DataFrame ) and not df_scores.empty and 'Accuracy Score' in df_scores.columns and
-		                    'Mis-Classifications' in df_scores.columns)
-		
-		has_prediction_frame = (isinstance( df_predictions,
-			pd.DataFrame ) and not df_predictions.empty and 'Actual' in df_predictions.columns and
-		                        'Predicted' in df_predictions.columns)
-		
-		has_visual_context = (
-				model is not None and X_test is not None and y_test is not None and y_prediction
-				is not None)
+		model = st.session_state.get( 'model' )
+		df_trained = st.session_state.get( 'classification_trained_data' )
+		if not isinstance( model, classification_model.Classifier ) or not model.is_fitted:
+			st.info( 'Train a classification model to display evaluation results.' )
+			st.stop( )
+
+		if not isinstance( df_trained, pd.DataFrame ) or not df_trained.equals( df_model ):
+			st.info( 'Model input has changed. Retrain the classification model to evaluate it.' )
+			st.stop( )
+
+		X_train = st.session_state[ 'X_train' ]
+		X_test = st.session_state[ 'X_test' ]
+		y_train = st.session_state[ 'y_train' ]
+		y_test = st.session_state[ 'y_test' ]
+		y_prediction = st.session_state[ 'y_prediction' ]
+		df_scores = st.session_state[ 'df_scores' ]
+		df_predictions = st.session_state[ 'df_predictions' ]
+		elapsed_seconds = st.session_state[ 'elapsed_seconds' ]
+		if any( value is None for value in (X_train, X_test, y_train, y_test, y_prediction) ):
+			st.info( 'Evaluation data is incomplete. Retrain the classification model.' )
+			st.stop( )
+
+		class_labels = model.labels
+		evaluation_labels = np.unique( np.concatenate( (class_labels, y_test, y_prediction) ) )
+		display_labels = [ str( label ) for label in evaluation_labels ]
+		matrix = confusion_matrix( y_test, y_prediction, labels=evaluation_labels )
+		precision, recall, f1, support = precision_recall_fscore_support(
+			y_test, y_prediction, labels=evaluation_labels, zero_division=np.nan )
+		df_class_metrics = pd.DataFrame( { 'Class': display_labels, 'Precision': precision,
+			'Recall': recall, 'F1-score': f1, 'Support': support } )
 
 		# ------------------------------------------------------------------
 		# Model Performance
 		# ------------------------------------------------------------------
 		blue_divider( )
 		st.markdown( '##### Model Performance' )
-		
-		if has_metric_frame:
-			m1, m2, m3 = st.columns( 3, border=True )
-			with m1:
-				st.metric( 'Accuracy', f"{float( df_scores.at[ 0, 'Accuracy Score' ] ):0.2f}" )
-			
-			with m2:
-				st.metric( 'Mis-Classifications',
-					f"{int( df_scores.at[ 0, 'Mis-Classifications' ] ):,}" )
-			
-			with m3:
-				st.metric( 'Processing Time', f'{elapsed_seconds:0.2f} sec' )
-			
-			render_data_editor( df_scores, use_container_width=True,
-				key='classification_performance_scores' )
-		else:
-			st.info( 'No classification performance metrics are available yet. '
-			         'Train a classification model to populate this section.' )
+		st.caption( f'Fitted classifier: {type( model ).__name__} | '
+			f'Training rows: {len( y_train ):,} | Testing rows: {len( y_test ):,}' )
+		m1, m2, m3 = st.columns( 3, border=True )
+		with m1:
+			st.metric( 'Accuracy', f'{accuracy_score( y_test, y_prediction ):0.2%}' )
+		with m2:
+			st.metric( 'Mis-Classifications', f'{np.count_nonzero( y_test != y_prediction ):,}' )
+		with m3:
+			st.metric( 'Processing Time', f'{elapsed_seconds:0.2f} sec' )
+		m1, m2, m3 = st.columns( 3, border=True )
+		with m1:
+			st.metric( 'Balanced Accuracy', f'{balanced_accuracy_score( y_test, y_prediction ):0.2%}' )
+		with m2:
+			st.metric( 'Macro Precision', f'{precision_score( y_test, y_prediction, average="macro", zero_division=0 ):0.3f}' )
+			st.metric( 'Macro Recall', f'{recall_score( y_test, y_prediction, average="macro", zero_division=0 ):0.3f}' )
+		with m3:
+			st.metric( 'Macro F1', f'{f1_score( y_test, y_prediction, average="macro", zero_division=0 ):0.3f}' )
+		render_data_editor( df_scores, use_container_width=True,
+			key='classification_performance_scores' )
 
 		# ------------------------------------------------------------------
 		# Predictions
 		# ------------------------------------------------------------------
 		blue_divider( )
 		st.markdown( '##### Predictions' )
-		
-		if has_prediction_frame:
-			render_data_editor( df_predictions, use_container_width=True,
-				key='classification_performance_predictions' )
-		else:
-			st.info( 'No predictions are available for the current classification result.' )
+		render_data_editor( df_predictions, use_container_width=True,
+			key='classification_performance_predictions' )
 
 		# ------------------------------------------------------------------
 		# Confusion Matrix
 		# ------------------------------------------------------------------
 		blue_divider( )
 		st.markdown( '##### Confusion Matrix', help=cfg.CONFUSION_MATRIX )
-		
-		if has_visual_context:
-			try:
-				class_labels = sorted( set( pd.Series( y_test ).astype( str ) ).union(
-					set( pd.Series( y_prediction ).astype( str ) ) ) )
-				matrix = confusion_matrix( pd.Series( y_test ).astype( str ),
-					pd.Series( y_prediction ).astype( str ), labels=class_labels )
-				figure = go.Figure( data=go.Heatmap( z=matrix, x=class_labels,
-					y=class_labels, colorscale='Blues', text=matrix, texttemplate='%{text}',
-					hovertemplate='Actual: %{y}<br>Predicted: %{x}<br>Count: %{z}<extra></extra>' ) )
-				figure.update_layout( xaxis_title='Predicted Class', yaxis_title='Actual Class' )
-				render_mathy_plotly_chart( figure, 'classification_confusion_matrix_chart',
-					'mathy_classification_confusion_matrix', 'Confusion Matrix', 500 )
-			except Exception as e:
-				st.info( f'Confusion Matrix skipped: {e}' )
-		else:
-			st.info( 'Confusion Matrix is unavailable until a classification model is trained.' )
-		
+		normalization = st.selectbox( 'Normalization', [ 'Counts', 'By actual', 'By predicted' ],
+			key='classification_confusion_normalization' )
+		matrix_values = matrix
+		if normalization != 'Counts':
+			axis = 1 if normalization == 'By actual' else 0
+			denominator = matrix.sum( axis=axis, keepdims=True )
+			matrix_values = np.divide( matrix, denominator,
+				out=np.full( matrix.shape, np.nan ), where=denominator != 0 )
+		figure = go.Figure( data=go.Heatmap( z=matrix_values, x=display_labels,
+			y=display_labels, colorscale='Blues', text=matrix_values,
+			texttemplate='%{text}' if normalization == 'Counts' else '%{text:.1%}' ) )
+		figure.update_layout( xaxis_title='Predicted Class', yaxis_title='Actual Class',
+			xaxis_type='category', yaxis_type='category' )
+		render_mathy_plotly_chart( figure, 'classification_confusion_matrix_chart',
+			'mathy_classification_confusion_matrix', 'Confusion Matrix', 500 )
+
 		# ------------------------------------------------------------------
 		# Actual vs Predicted Class Counts
 		# ------------------------------------------------------------------
 		blue_divider( )
 		st.markdown( '##### Actual vs Predicted Counts' )
-		
-		if has_visual_context:
-			try:
-				actual_counts = pd.Series( y_test ).value_counts( ).sort_index( )
-				pred_counts = pd.Series( y_prediction ).value_counts( ).sort_index( )
-				df_counts = pd.DataFrame(
-					{ 'Actual': actual_counts, 'Predicted': pred_counts } ).fillna( 0 )
-				
-				df_counts = df_counts.rename_axis( 'Class' ).reset_index( ).melt(
-					id_vars='Class', var_name='Series', value_name='Count' )
-				figure = px.bar( df_counts, x='Class', y='Count', color='Series', barmode='group' )
-				render_mathy_plotly_chart( figure, 'classification_actual_predicted_counts_chart',
-					'mathy_classification_class_counts', 'Actual vs Predicted Class Counts', 500 )
-			except Exception as e:
-				st.info( f'Actual vs Predicted Counts skipped: {e}' )
-		else:
-			st.info( 'Actual vs Predicted Counts are unavailable until a model is trained.' )
-		
+		df_counts = pd.DataFrame( { 'Class': display_labels, 'Actual': matrix.sum( axis=1 ),
+			'Predicted': matrix.sum( axis=0 ) } ).melt( id_vars='Class',
+			var_name='Series', value_name='Count' )
+		figure = px.bar( df_counts, x='Class', y='Count', color='Series', barmode='group',
+			color_discrete_sequence=[ '#60A5FA', '#F59E0B' ], text_auto=True )
+		figure.update_xaxes( type='category' )
+		render_mathy_plotly_chart( figure, 'classification_actual_predicted_counts_chart',
+			'mathy_classification_class_counts', 'Actual vs Predicted Class Counts', 500 )
+
 		# ------------------------------------------------------------------
-		# Per-Class Accuracy
+		# Per-Class Classification Metrics
 		# ------------------------------------------------------------------
 		blue_divider( )
-		st.markdown( '##### Per-Class Accuracy', help=cfg.PERCLASS_ACCURACY )
-		if has_visual_context:
-			try:
-				df_evaluation = pd.DataFrame( { 'Actual': y_test, 'Predicted': y_prediction } )
-				df_evaluation[ 'Correct' ] = (
-						df_evaluation[ 'Actual' ] == df_evaluation[ 'Predicted' ]).astype( int )
-				
-				df_class_acc = df_evaluation.groupby( 'Actual', dropna=False )[
-					'Correct' ].mean( ).sort_index( )
-				
-				df_class_acc = df_class_acc.rename( 'Accuracy' ).rename_axis( 'Class' ).reset_index( )
-				df_class_acc[ 'Class' ] = df_class_acc[ 'Class' ].astype( str )
-				figure = px.bar( df_class_acc, x='Class', y='Accuracy', range_y=[ 0.0, 1.05 ] )
-				render_mathy_plotly_chart( figure, 'classification_per_class_accuracy_chart',
-					'mathy_classification_per_class_accuracy', 'Per-Class Accuracy', 500 )
-			except Exception as e:
-				st.info( f'Per-Class Accuracy skipped: {e}' )
-		else:
-			st.info( 'Per-Class Accuracy is unavailable until a model is trained.' )
-		
+		st.markdown( '##### Per-Class Classification Metrics' )
+		render_data_editor( df_class_metrics, use_container_width=True,
+			key='classification_class_metrics_table' )
+		df_metric_plot = df_class_metrics.melt( id_vars=[ 'Class', 'Support' ],
+			value_vars=[ 'Precision', 'Recall', 'F1-score' ], var_name='Metric', value_name='Score' )
+		figure = px.bar( df_metric_plot, x='Class', y='Score', color='Metric',
+			barmode='group', range_y=[ 0, 1.05 ], hover_data=[ 'Support' ],
+			color_discrete_sequence=[ '#60A5FA', '#2DD4BF', '#F59E0B' ] )
+		figure.update_xaxes( type='category' )
+		render_mathy_plotly_chart( figure, 'classification_per_class_accuracy_chart',
+			'mathy_classification_per_class_accuracy', 'Per-Class Classification Metrics', 500 )
+
 		# ------------------------------------------------------------------
-		# Prediction Confidence
+		# Classification Error Distribution
 		# ------------------------------------------------------------------
 		blue_divider( )
-		st.markdown( '##### Prediction Confidence', help=cfg.PREDICTION_CONFIDENCE )
-		
-		if has_visual_context and hasattr( model, 'predict_probability' ):
+		st.markdown( '##### Classification Error Distribution' )
+		df_errors = pd.DataFrame( { 'Class': display_labels, 'Correct': matrix.diagonal( ),
+			'Incorrect': matrix.sum( axis=1 ) - matrix.diagonal( ) } ).melt(
+			id_vars='Class', var_name='Outcome', value_name='Count' )
+		figure = px.bar( df_errors, x='Class', y='Count', color='Outcome', barmode='stack',
+			color_discrete_sequence=[ '#16A34A', '#DC2626' ], text_auto=True )
+		figure.update_xaxes( type='category' )
+		render_mathy_plotly_chart( figure, 'classification_observed_predicted_chart',
+			'mathy_classification_observed_predicted', 'Classification Error Distribution', 500 )
+
+		# ------------------------------------------------------------------
+		# Misclassification Analysis
+		# ------------------------------------------------------------------
+		blue_divider( )
+		st.markdown( '##### Misclassification Analysis' )
+		df_errors = pd.DataFrame( { 'Actual': y_test, 'Predicted': y_prediction } )
+		df_errors = df_errors.loc[ df_errors[ 'Actual' ] != df_errors[ 'Predicted' ] ]
+		if df_errors.empty:
+			st.success( 'No misclassifications in the evaluation partition.' )
+		else:
+			df_errors = df_errors.value_counts( ).rename( 'Count' ).reset_index( )
+			df_errors[ 'Error' ] = df_errors[ 'Actual' ].astype( str ) + ' → ' + df_errors[ 'Predicted' ].astype( str )
+			figure = px.bar( df_errors, x='Count', y='Error', orientation='h', text_auto=True )
+			figure.update_yaxes( autorange='reversed' )
+			render_mathy_plotly_chart( figure, 'classification_error_pairs_chart',
+				'mathy_classification_error_pairs', 'Misclassification Analysis', 500 )
+
+		# ------------------------------------------------------------------
+		# Generalization Performance
+		# ------------------------------------------------------------------
+		blue_divider( )
+		st.markdown( '##### Generalization Performance' )
+		training_prediction = model.predict( X_train )
+		df_generalization = pd.DataFrame( { 'Metric': [ 'Accuracy', 'Macro F1' ],
+			'Training': [ accuracy_score( y_train, training_prediction ),
+				f1_score( y_train, training_prediction, average='macro', zero_division=0 ) ],
+			'Testing': [ accuracy_score( y_test, y_prediction ),
+				f1_score( y_test, y_prediction, average='macro', zero_division=0 ) ] } ).melt(
+			id_vars='Metric', var_name='Partition', value_name='Score' )
+		model.prediction = y_prediction.copy( )
+		figure = px.bar( df_generalization, x='Metric', y='Score', color='Partition',
+			barmode='group', range_y=[ 0, 1.05 ], color_discrete_sequence=[ '#60A5FA', '#2DD4BF' ] )
+		render_mathy_plotly_chart( figure, 'classification_generalization_chart',
+			'mathy_classification_generalization', 'Generalization Performance', 500 )
+
+		# ------------------------------------------------------------------
+		# Advanced Classification Diagnostics
+		# ------------------------------------------------------------------
+		blue_divider( )
+		st.markdown( '##### Advanced Classification Diagnostics' )
+		proba = None
+		decision = None
+		if model.supports_probability:
 			try:
 				proba = model.predict_probability( X_test )
-				if (isinstance( proba, np.ndarray ) and proba.ndim == 2 and proba.shape[ 1 ] > 1):
-					max_conf = np.max( proba, axis=1 )
-					figure = px.histogram( x=max_conf, nbins=20,
-						labels={ 'x': 'Maximum Predicted Probability', 'y': 'Frequency' } )
-					render_mathy_plotly_chart( figure, 'classification_confidence_chart',
-						'mathy_classification_confidence', 'Prediction Confidence Distribution', 500 )
-				else:
-					st.info( 'Prediction confidence is unavailable for this model output.' )
+				if (proba.shape != (len( y_test ), len( class_labels )) or
+					not np.isfinite( proba ).all( ) or np.any( proba < 0 ) or
+					np.any( proba > 1 ) or not np.allclose( proba.sum( axis=1 ), 1.0 )):
+					proba = None
+					st.warning( 'The classifier returned invalid probability estimates.' )
 			except Exception as e:
-				st.info( f'Prediction Confidence skipped: {e}' )
-		else:
-			st.info( 'Prediction Confidence is unavailable until a model is trained.' )
-		
-		# ------------------------------------------------------------------
-		# Observed vs Predicted
-		# ------------------------------------------------------------------
-		blue_divider( )
-		st.markdown( '##### Observed vs Predicted' )
-		
-		if has_visual_context and target_count == 2:
+				proba = None
+				st.warning( f'Probability estimation failed: {e}' )
+		if model.supports_decision_function:
 			try:
-				df_observed = pd.DataFrame( { 'Actual': pd.Series( y_test ).astype( str ),
-					'Predicted': pd.Series( y_prediction ).astype( str ) } )
-				figure = px.scatter( df_observed, x='Actual', y='Predicted', color='Actual',
-					hover_data=df_observed.columns )
-				render_mathy_plotly_chart( figure, 'classification_observed_predicted_chart',
-					'mathy_classification_observed_predicted', 'Observed vs Predicted', 500 )
+				decision = model.decision_function( X_test )
+				if decision.ndim == 1 and len( class_labels ) == 2:
+					decision = np.column_stack( (-decision, decision) )
+				if decision.shape != (len( y_test ), len( class_labels )) or not np.isfinite( decision ).all( ):
+					decision = None
 			except Exception as e:
-				st.info( f'Observed vs Predicted plot skipped: {e}' )
-		else:
-			st.info( 'Observed vs Predicted is shown only for binary classification targets.' )
-		
-		# ------------------------------------------------------------------
-		# ROC Curve
-		# ------------------------------------------------------------------
-		blue_divider( )
-		st.markdown( '##### ROC Curve', help=cfg.ROC_CURVE )
-		
-		if has_visual_context and target_count == 2 and hasattr( model, 'predict_probability' ):
-			try:
-				proba = np.asarray( model.predict_probability( X_test ) )
-				classes = np.unique( np.asarray( y_test ) )
-				positive_class = classes[ -1 ]
-				y_binary = (np.asarray( y_test ) == positive_class).astype( int )
-				scores = proba[ :, -1 ] if proba.ndim == 2 else proba.reshape( -1 )
-				false_positive_rate, true_positive_rate, _ = roc_curve( y_binary, scores )
-				roc_auc = auc( false_positive_rate, true_positive_rate )
-				figure = go.Figure( )
-				figure.add_trace( go.Scatter( x=false_positive_rate, y=true_positive_rate,
-					mode='lines', name=f'ROC (AUC = {roc_auc:0.3f})' ) )
-				figure.add_trace( go.Scatter( x=[ 0, 1 ], y=[ 0, 1 ], mode='lines',
-					name='Chance', line={ 'dash': 'dash', 'color': '#94A3B8' } ) )
-				figure.update_layout( xaxis_title='False Positive Rate',
-					yaxis_title='True Positive Rate' )
-				render_mathy_plotly_chart( figure, 'classification_roc_curve_chart',
+				decision = None
+				st.warning( f'Decision scores unavailable: {e}' )
+
+		curve_scores = proba if proba is not None else decision
+		if curve_scores is not None:
+			roc_figure = go.Figure( )
+			pr_figure = go.Figure( )
+			for index, label in enumerate( class_labels ):
+				y_binary = y_test == label
+				if not y_binary.any( ) or y_binary.all( ):
+					st.caption( f'Class {label}: ROC and PR require both positive and negative observations.' )
+					continue
+				scores = curve_scores[ :, index ]
+				fpr, tpr, thresholds = roc_curve( y_binary, scores )
+				roc_figure.add_trace( go.Scatter( x=fpr, y=tpr, mode='lines',
+					name=f'{label} (AUC={auc( fpr, tpr ):0.3f})' ) )
+				pr_precision, pr_recall, thresholds = precision_recall_curve( y_binary, scores )
+				pr_figure.add_trace( go.Scatter( x=pr_recall, y=pr_precision, mode='lines',
+					name=f'{label} (AP={average_precision_score( y_binary, scores ):0.3f})' ) )
+			if roc_figure.data:
+				roc_figure.add_trace( go.Scatter( x=[ 0, 1 ], y=[ 0, 1 ], mode='lines',
+					name='Chance', line={ 'dash': 'dash' } ) )
+				roc_figure.update_layout( xaxis_title='False Positive Rate', yaxis_title='True Positive Rate' )
+				st.markdown( '##### ROC Curve', help=cfg.ROC_CURVE )
+				render_mathy_plotly_chart( roc_figure, 'classification_roc_curve_chart',
 					'mathy_classification_roc_curve', 'ROC Curve', 500 )
-			except Exception as e:
-				st.info( f'ROC Curve Skipped: {e}' )
+				st.markdown( '##### Precision-Recall Curve' )
+				pr_figure.update_layout( xaxis_title='Recall', yaxis_title='Precision' )
+				render_mathy_plotly_chart( pr_figure, 'classification_pr_curve_chart',
+					'mathy_classification_pr_curve', 'Precision-Recall Curve', 500 )
 		else:
-			st.info( 'ROC curve is available only for binary classification targets.' )
+			st.info( 'This fitted classifier does not expose usable continuous class scores.' )
+
+		if proba is not None:
+			st.markdown( '##### Prediction Confidence', help=cfg.PREDICTION_CONFIDENCE )
+			predicted_indices = pd.Index( class_labels ).get_indexer( y_prediction )
+			df_confidence = pd.DataFrame( { 'Probability': proba[ np.arange( len( y_test ) ), predicted_indices ],
+				'Outcome': np.where( y_test == y_prediction, 'Correct', 'Incorrect' ) } )
+			figure = px.histogram( df_confidence, x='Probability', color='Outcome',
+				barmode='group', nbins=20, color_discrete_map={ 'Correct': '#16A34A', 'Incorrect': '#DC2626' } )
+			figure.update_xaxes( range=[ 0, 1 ] )
+			render_mathy_plotly_chart( figure, 'classification_confidence_chart',
+				'mathy_classification_confidence', 'Predicted Class Probability', 500 )
+			st.markdown( '##### Probability Calibration' )
+			figure = go.Figure( )
+			for index, label in enumerate( class_labels ):
+				y_binary = y_test == label
+				if y_binary.sum( ) < 2 or (~y_binary).sum( ) < 2:
+					continue
+				observed, estimated = calibration_curve( y_binary, proba[ :, index ], n_bins=5 )
+				figure.add_trace( go.Scatter( x=estimated, y=observed, mode='lines+markers', name=str( label ) ) )
+			if figure.data:
+				figure.add_trace( go.Scatter( x=[ 0, 1 ], y=[ 0, 1 ], mode='lines',
+					name='Perfect calibration', line={ 'dash': 'dash' } ) )
+				figure.update_layout( xaxis_title='Mean Predicted Probability', yaxis_title='Observed Positive Rate' )
+				render_mathy_plotly_chart( figure, 'classification_calibration_chart',
+					'mathy_classification_calibration', 'Probability Calibration', 500 )
+			else:
+				st.info( 'Insufficient class support for calibration analysis.' )
+		elif decision is not None:
+			st.markdown( '##### Decision Margin Distribution' )
+			ordered_scores = np.sort( decision, axis=1 )
+			df_margin = pd.DataFrame( { 'Margin': ordered_scores[ :, -1 ] - ordered_scores[ :, -2 ],
+				'Outcome': np.where( y_test == y_prediction, 'Correct', 'Incorrect' ) } )
+			figure = px.histogram( df_margin, x='Margin', color='Outcome', barmode='group',
+				color_discrete_map={ 'Correct': '#16A34A', 'Incorrect': '#DC2626' } )
+			render_mathy_plotly_chart( figure, 'classification_margin_chart',
+				'mathy_classification_margin', 'Decision Margin Distribution', 500 )
+			st.caption( 'Decision margins are not probabilities.' )
+		else:
+			st.info( 'The fitted classifier does not provide probability estimates.' )
 
 # ============================================
 # REGRESSION MODE
