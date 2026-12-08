@@ -1020,7 +1020,8 @@ def processed_to_working( ) -> None:
 	st.session_state[ 'df_processed' ] = df_reset.copy( )
 	commit_frame( df_reset )
 
-def is_unmodified_model_input( df_source: pd.DataFrame, df_input: pd.DataFrame, columns: list[ str ] ) -> bool:
+def is_unmodified_model_input( df_source: pd.DataFrame, df_input: pd.DataFrame,
+	columns: List[ str ] ) -> bool:
 	"""Determine whether model inputs match the selected source data.
 
 	Purpose:
@@ -1041,7 +1042,8 @@ def is_unmodified_model_input( df_source: pd.DataFrame, df_input: pd.DataFrame, 
 		return False
 	return df_source[ columns ].equals( df_input[ columns ] )
 
-def commit_cca_columns( df_frame: pd.DataFrame, X_cols: list[ str ], y_cols: list[ str ], result: tuple ) -> pd.DataFrame:
+def commit_cca_columns( df_frame: pd.DataFrame, X_cols: List[ str ],
+	y_cols: List[ str ], result: tuple ) -> pd.DataFrame:
 	"""Preserve separate predictor and target roles for canonical scores.
 
 	Purpose:
@@ -1071,7 +1073,7 @@ def commit_cca_columns( df_frame: pd.DataFrame, X_cols: list[ str ], y_cols: lis
 	return pd.concat( [ remaining, df_X, df_y ], axis=1 )
 
 def normalize_result_frame( result: object, index: pd.Index, prefix: str,
-	columns: list[ str ] ) -> pd.DataFrame:
+	columns: List[ str ] ) -> pd.DataFrame:
 	"""Normalize transformation output into a dataframe.
 
 	Purpose:
@@ -1115,7 +1117,7 @@ def normalize_result_frame( result: object, index: pd.Index, prefix: str,
 	generated = [ f'{prefix}_{i + 1}' for i in range( arr.shape[ 1 ] ) ]
 	return pd.DataFrame( arr, index=index, columns=generated )
 
-def replace_columns( df_frame: pd.DataFrame, column_names: list[ str ], result: object,
+def replace_columns( df_frame: pd.DataFrame, column_names: List[ str ], result: object,
 	prefix: str ) -> pd.DataFrame:
 	"""Replace selected dataframe columns with transformed output.
 
@@ -1152,8 +1154,9 @@ def clear_clustering_results( ) -> None:
 		or (key.startswith( 'cluster_' ) and key.endswith( ( '_signature', '_plot_features' ) ))
 		or key == 'df_cluster' ] )
 
-
-def record_classification_feature_charts( method: str, operation: str, source_columns: list[ str ], df_input: pd.DataFrame, df_output: pd.DataFrame, details: Optional[ pd.Series ]=None, df_reference: Optional[ pd.DataFrame ]=None, target_column: str='' ) -> None:
+def record_classification_feature_charts( method: str, operation: str, source_columns: List[ str ],
+	df_input: pd.DataFrame, df_output: pd.DataFrame, details: Optional[ pd.Series ]=None,
+	df_reference: Optional[ pd.DataFrame ]=None, target_column: str='' ) -> None:
 	"""Record two figures for the latest successful Classification feature operation.
 
 	Purpose:
@@ -1279,8 +1282,8 @@ def record_classification_feature_charts( method: str, operation: str, source_co
 
 def render_nonlinear_embeddings( prefix: str, df_working: pd.DataFrame,
 	df_processed: Optional[ pd.DataFrame ], clear_results: Optional[ Callable[ [ ], None ] ]=None,
-	commit_processed: Optional[ Callable[ [ pd.DataFrame, pd.DataFrame, list[ str ], bool ], None ] ]=None,
-	record_embedding: Optional[ Callable[ [ str, list[ str ], pd.DataFrame, pd.DataFrame ], None ] ]=None ) -> None:
+	commit_processed: Optional[ Callable[ [ pd.DataFrame, pd.DataFrame, List[ str ], bool ], None ] ]=None,
+	record_embedding: Optional[ Callable[ [ str, List[ str ], pd.DataFrame, pd.DataFrame ], None ] ]=None ) -> None:
 	"""Render the four non-linear embedding controls for a model mode.
 
 	Purpose:
@@ -1412,7 +1415,7 @@ def render_nonlinear_embeddings( prefix: str, df_working: pd.DataFrame,
 						st.rerun( )
 
 
-def apply_text_vectorizer( df_frame: pd.DataFrame, column_names: list[ str ], vectorizer: object,
+def apply_text_vectorizer( df_frame: pd.DataFrame, column_names: List[ str ], vectorizer: object,
 	prefix: str ) -> pd.DataFrame:
 	"""Apply a text vectorizer to selected dataframe columns.
 
@@ -1441,7 +1444,7 @@ def apply_text_vectorizer( df_frame: pd.DataFrame, column_names: list[ str ], ve
 	df_updated = pd.concat( [ df_updated, df_result ], axis=1 )
 	return df_updated
 
-def apply_dict_transform( df_frame: pd.DataFrame, column_names: list[ str ], transformer: object,
+def apply_dict_transform( df_frame: pd.DataFrame, column_names: List[ str ], transformer: object,
 	prefix: str ) -> pd.DataFrame:
 	"""Apply a dictionary-based transformer to selected columns.
 
@@ -3742,7 +3745,6 @@ def drop_column( table: str, column: str ) -> None:
 			conn.rollback( )
 			raise
 
-
 def rename_table( old_name: str, new_name: str ) -> None:
 	"""Rename an existing SQLite table.
 
@@ -5838,9 +5840,9 @@ elif mode == 'Classification Models':
 			st.stop( )
 		
 		# ======================================================================================
-		# Data Selection
+		# Data Shaping
 		# ======================================================================================
-		st.markdown( '##### Data Selection' )
+		st.markdown( '##### Data Shaping' )
 		st.caption( f'Samples: {len( df_original ):,} | Features: {len( df_original.columns ):,}' )
 		col_c1, col_c2 = st.columns( [ 0.5, 0.5 ], border=True )
 		with col_c1:
@@ -5904,7 +5906,7 @@ elif mode == 'Classification Models':
 					st.session_state[ 'targets' ] = working_targets.copy( )
 					commit_frame( df_baseline )
 
-		# Create Button
+		# ----- Create Button
 		sel_b1, sel_b2 = st.columns( [ 0.5, 0.5 ] )
 		with sel_b1:
 			if st.button( 'Create Working Dataset', icon='➕', key='classification_create_dataset',
@@ -5927,7 +5929,7 @@ elif mode == 'Classification Models':
 				commit_frame( df_working )
 				st.success( 'Working Dataset Created!' )
 		
-		# Reset Button
+		# ----- Reset Button
 		with sel_b2:
 			if st.button( 'Reset Working Dataset', icon='🔁', key='classification_reset_to_original',
 					use_container_width=True ):
@@ -5944,10 +5946,10 @@ elif mode == 'Classification Models':
 		render_data_editor( df_working, key='classification_working_data' )
 		
 		# -----------------------------------------------------------------
-		# Data Processing
+		# Data Preprocessing
 		# -----------------------------------------------------------------
 		blue_divider( )
-		st.markdown( '##### Pre-Processing' )
+		st.markdown( '##### Data Preprocessing' )
 		
 		def has_classification_frame( df_frame: object ) -> bool:
 			"""Determine whether an object contains usable classification data.
@@ -6041,7 +6043,7 @@ elif mode == 'Classification Models':
 			
 			return df_input.columns.tolist( )
 			
-		def prune_classification_multiselect( key: str, options: list[ str ] ) -> None:
+		def prune_classification_multiselect( key: str, options: List[ str ] ) -> None:
 			"""Remove invalid values from a classification multiselect state key.
 
 			Purpose:
@@ -6060,7 +6062,7 @@ elif mode == 'Classification Models':
 				st.session_state[ key ] = [ value for value in st.session_state[ key ] if
 					value in options ]
 		
-		def prune_classification_selectbox( key: str, options: list[ str ] ) -> None:
+		def prune_classification_selectbox( key: str, options: List[ str ] ) -> None:
 			"""Remove an invalid classification selectbox state value.
 
 			Purpose:
@@ -6078,8 +6080,8 @@ elif mode == 'Classification Models':
 			if key in st.session_state and st.session_state[ key ] not in options:
 				del st.session_state[ key ]
 		
-		def get_valid_classification_columns( column_names: list[ str ],
-			df_frame: pd.DataFrame ) -> list[ str ]:
+		def get_valid_classification_columns( column_names: List[ str ],
+			df_frame: pd.DataFrame ) -> List[ str ]:
 			"""Return selected columns that remain available.
 
 			Purpose:
@@ -6117,7 +6119,7 @@ elif mode == 'Classification Models':
 			"""
 			return df_frame[ column_names ].apply( pd.to_numeric, errors='coerce' ).fillna( 0.0 )
 		
-		def require_classification_columns( column_names: list[ str ], label: str ) -> bool:
+		def require_classification_columns( column_names: List[ str ], label: str ) -> bool:
 			"""Validate that a classification operation has selected columns.
 
 			Purpose:
@@ -6285,6 +6287,7 @@ elif mode == 'Classification Models':
 		st.session_state[ 'classification_processing_source_signature' ] = source_signature
 		process_c1, process_c2 = st.columns( [ 0.50, 0.50 ], border=True )
 		with process_c1:
+			
 			with st.expander( label='Data Scaling', icon='⚖️', key='classification_scalers' ):
 				
 				with st.expander( 'Standard Scaler', expanded=False ):
@@ -6663,6 +6666,7 @@ elif mode == 'Classification Models':
 							st.rerun( )
 			
 		with process_c2:
+			
 			with st.expander( label='Data Encoding', icon='🔣', key='classification_encoders' ):
 				
 				with st.expander( 'One-Hot Encoder', expanded=False ):
@@ -7145,12 +7149,13 @@ elif mode == 'Classification Models':
 
 
 		# -----------------------------------------------------------------
-		# Feature Engineering
+		# Feature Engineering & Selection
 		# -----------------------------------------------------------------
 		blue_divider( )
-		st.markdown( '##### Feature Engineering' )
+		st.markdown( '##### Feature Engineering & Selection' )
 		feature_c1, feature_c2 = st.columns( [ 0.50, 0.50 ], border=True )
 		with feature_c1:
+			
 			with st.expander( label='Feature Extration', icon='⛏️',
 					key='classification_extractors' ):
 				
@@ -7674,6 +7679,7 @@ elif mode == 'Classification Models':
 							st.rerun( )
 		
 		with feature_c2:
+			
 			with st.expander( label='Linear Projection', icon='⛏️',
 					key='classification_projectors' ):
 				
@@ -7813,7 +7819,7 @@ elif mode == 'Classification Models':
 		# MODEL TRAINING
 		# ------------------------------------------------------------------
 		blue_divider( )
-		st.markdown( '##### Model Training', help=cfg.CLASSIFICATION_MODELS )
+		st.markdown( '##### Data Training', help=cfg.CLASSIFICATION_MODELS )
 		
 		active_features = [ ftr for ftr in st.session_state.get( 'features', [ ] ) if
 			ftr in df_processed.columns ]
