@@ -192,7 +192,10 @@ class Classifier( ):
 		if isinstance( self, VotingModel ):
 			return self.voting == 'soft'
 		if isinstance( self, StackingModel ):
-			return 'predict_proba' in dir( self.model.final_estimator if self.model.final_estimator is not None else skc.LogisticRegression( ) )
+			try:
+				return callable( self.model.predict_proba )
+			except AttributeError:
+				return False
 		return isinstance( self, (LogisticRegression, NearestNeighbor, DecisionTree,
 			RandomForest, GradientBoost, AdaptiveBoost, BaggingModel, SupportVector,
 			MultiLayerPerceptron) )
@@ -201,7 +204,10 @@ class Classifier( ):
 	def supports_decision_function( self ) -> bool:
 		"""Return whether the configured estimator exposes decision scores."""
 		if isinstance( self, (StackingModel, BaggingModel) ):
-			return 'decision_function' in dir( self.model.final_estimator if isinstance( self, StackingModel ) and self.model.final_estimator is not None else (skc.LogisticRegression( ) if isinstance( self, StackingModel ) else self.model.estimator) )
+			try:
+				return callable( self.model.decision_function )
+			except AttributeError:
+				return False
 		return isinstance( self, (Perceptron, LogisticRegression, Ridge, GradientDescent,
 			GradientBoost, AdaptiveBoost, SupportVector) )
 
@@ -703,8 +709,10 @@ class Perceptron( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.model.fit( X, y )
-			self.training_score = float( self.model.score( X, y ) )
+			self.X = X
+			self.y = y
+			self.model.fit( self.X, self.y )
+			self.training_score = float( self.model.score( self.X, self.y ) )
 			return self
 		except Exception as e:
 			exception = Error( e )
@@ -1167,6 +1175,8 @@ class LeastSquares( Classifier ):
 			throw_if( 'y', y )
 			self.X = X
 			self.y = y
+			if self.y.ndim != 1 or self.X.ndim != 2 or len( self.X ) != len( self.y ):
+				raise ValueError( 'Expected aligned two-dimensional features and one-dimensional labels.' )
 			self.class_labels = np.unique( self.y )
 			if len( self.class_labels ) < 2:
 				raise ValueError( 'Classification requires at least two classes.' )
@@ -1672,8 +1682,10 @@ class LogisticRegression( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.model.fit( X, y )
-			self.training_score = float( self.model.score( X, y ) )
+			self.X = X
+			self.y = y
+			self.model.fit( self.X, self.y )
+			self.training_score = float( self.model.score( self.X, self.y ) )
 			return self
 		except Exception as e:
 			exception = Error( e )
@@ -2100,8 +2112,10 @@ class Ridge( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.model.fit( X, y )
-			self.training_score = accuracy_score( y, self.predict( X ) )
+			self.X = X
+			self.y = y
+			self.model.fit( self.X, self.y )
+			self.training_score = accuracy_score( self.y, self.predict( self.X ) )
 			return self
 		except Exception as e:
 			exception = Error( e )
@@ -2531,6 +2545,8 @@ class Lasso( Classifier ):
 			throw_if( 'y', y )
 			self.X = X
 			self.y = y
+			if self.y.ndim != 1 or self.X.ndim != 2 or len( self.X ) != len( self.y ):
+				raise ValueError( 'Expected aligned two-dimensional features and one-dimensional labels.' )
 			self.class_labels = np.unique( self.y )
 			if len( self.class_labels ) < 2:
 				raise ValueError( 'Classification requires at least two classes.' )
@@ -2886,8 +2902,10 @@ class GradientDescent( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.model.fit( X, y )
-			self.training_score = accuracy_score( y, self.predict( X ) )
+			self.X = X
+			self.y = y
+			self.model.fit( self.X, self.y )
+			self.training_score = accuracy_score( self.y, self.predict( self.X ) )
 			return self
 		except Exception as e:
 			exception = Error( e )
@@ -3333,8 +3351,10 @@ class NearestNeighbor( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.model.fit( X, y )
-			self.training_score = float( self.model.score( X, y ) )
+			self.X = X
+			self.y = y
+			self.model.fit( self.X, self.y )
+			self.training_score = float( self.model.score( self.X, self.y ) )
 			return self
 		except Exception as e:
 			exception = Error( e )
@@ -3873,8 +3893,10 @@ class DecisionTree( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.model.fit( X, y )
-			self.training_score = float( self.model.score( X, y ) )
+			self.X = X
+			self.y = y
+			self.model.fit( self.X, self.y )
+			self.training_score = float( self.model.score( self.X, self.y ) )
 			return self
 		except Exception as e:
 			exception = Error( e )
@@ -4398,8 +4420,10 @@ class RandomForest( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.model.fit( X, y )
-			self.training_score = float( self.model.score( X, y ) )
+			self.X = X
+			self.y = y
+			self.model.fit( self.X, self.y )
+			self.training_score = float( self.model.score( self.X, self.y ) )
 			return self
 		except Exception as e:
 			exception = Error( e )
@@ -4934,8 +4958,10 @@ class GradientBoost( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.model.fit( X, y )
-			self.training_score = float( self.model.score( X, y ) )
+			self.X = X
+			self.y = y
+			self.model.fit( self.X, self.y )
+			self.training_score = float( self.model.score( self.X, self.y ) )
 			return self
 		except Exception as e:
 			exception = Error( e )
@@ -5480,8 +5506,10 @@ class AdaptiveBoost( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.model.fit( X, y )
-			self.training_score = float( self.model.score( X, y ) )
+			self.X = X
+			self.y = y
+			self.model.fit( self.X, self.y )
+			self.training_score = float( self.model.score( self.X, self.y ) )
 			return self
 		except Exception as e:
 			exception = Error( e )
@@ -5971,8 +5999,10 @@ class BaggingModel( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.model.fit( X, y )
-			self.training_score = float( self.model.score( X, y ) )
+			self.X = X
+			self.y = y
+			self.model.fit( self.X, self.y )
+			self.training_score = float( self.model.score( self.X, self.y ) )
 			return self
 		except Exception as e:
 			exception = Error( e )
@@ -6417,8 +6447,10 @@ class VotingModel( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.model.fit( X, y )
-			self.training_score = accuracy_score( y, self.predict( X ) )
+			self.X = X
+			self.y = y
+			self.model.fit( self.X, self.y )
+			self.training_score = accuracy_score( self.y, self.predict( self.X ) )
 			return self
 		except Exception as e:
 			exception = Error( e )
@@ -6799,8 +6831,10 @@ class StackingModel( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.model.fit( X, y )
-			self.training_score = accuracy_score( y, self.predict( X ) )
+			self.X = X
+			self.y = y
+			self.model.fit( self.X, self.y )
+			self.training_score = accuracy_score( self.y, self.predict( self.X ) )
 			return self
 		except Exception as e:
 			exception = Error( e )
@@ -7260,8 +7294,10 @@ class SupportVector( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.model.fit( X, y )
-			self.training_score = float( self.model.score( X, y ) )
+			self.X = X
+			self.y = y
+			self.model.fit( self.X, self.y )
+			self.training_score = float( self.model.score( self.X, self.y ) )
 			return self
 		except Exception as e:
 			exception = Error( e )
@@ -7768,8 +7804,10 @@ class MultiLayerPerceptron( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			self.model.fit( X, y )
-			self.training_score = accuracy_score( y, self.predict( X ) )
+			self.X = X
+			self.y = y
+			self.model.fit( self.X, self.y )
+			self.training_score = accuracy_score( self.y, self.predict( self.X ) )
 			return self
 		except Exception as e:
 			exception = Error( e )
