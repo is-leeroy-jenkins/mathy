@@ -11,7 +11,8 @@ from sklearn.metrics import r2_score
 from sklearn.neighbors import KNeighborsClassifier, KNeighborsRegressor
 from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 from mathy.features import SBS, RFE
-from mathy.classifications import VotingModel, StackingModel, LogisticRegression as LogisticModel
+from mathy.classifications import (VotingModel, StackingModel, LogisticRegression as LogisticModel,
+	LeastSquares, Lasso, GradientDescent, Perceptron)
 from mathy.outliers import OutlierFactor
 from sklearn.neighbors import LocalOutlierFactor
 from sklearn.multiclass import OneVsRestClassifier
@@ -63,7 +64,7 @@ class UIIntegrationContracts( unittest.TestCase ):
 		root = Path( __file__ ).resolve( ).parents[ 1 ]
 		for path in [ root / 'app.py' ]:
 			source = path.read_text( encoding='utf-8' )
-			for suffix in [ 'alpha', 'eta', 'iters', 'shuffle', 'penalty', 'test_size', 'random_state' ]:
+			for suffix in [ 'fit_intercept', 'test_size', 'random_state' ]:
 				self.assertIn( f"key='classification_least_squares_{suffix}'", source )
 				self.assertNotIn( f"key='classification_leastsquares_{suffix}'", source )
 
@@ -115,3 +116,30 @@ class UIIntegrationContracts( unittest.TestCase ):
 			self.assertFalse( guard( df_source, df_source.iloc[ ::-1 ], columns ) )
 			self.assertFalse( guard( df_source, df_source.rename( columns={ 'feature': 'encoded' } ),
 				[ 'encoded', 'target' ] ) )
+
+	def test_least_squares_classification( self ) -> None:
+		"""Verify genuine least squares and L1 models preserve arbitrary class labels."""
+		X = np.repeat( np.eye( 3 ), 12, axis=0 )
+		y = np.repeat( np.array( [ 'alpha', 'beta', 'gamma' ] ), 12 )
+		for model in (LeastSquares( ), Lasso( alpha=0.001 )):
+			with self.subTest( classifier=type( model ).__name__ ):
+				self.assertFalse( model.is_fitted )
+				model.fit( X, y )
+				self.assertTrue( model.is_fitted )
+				np.testing.assert_array_equal( model.predict( X ), y )
+				np.testing.assert_array_equal( model.labels, np.unique( y ) )
+				self.assertEqual( model.decision_function( X ).shape, (36, 3) )
+				self.assertFalse( model.supports_probability )
+				self.assertTrue( model.supports_decision_function )
+				self.assertEqual( model.score( X, y )[ 'Accuracy Score' ].iloc[ 0 ], 1.0 )
+				self.assertEqual( model.training_score, 1.0 )
+				self.assertEqual( model.testing_score, 1.0 )
+
+	def test_probability_capabilities( self ) -> None:
+		"""Verify capability flags depend on configured estimator loss and voting."""
+		self.assertFalse( Perceptron( ).supports_probability )
+		self.assertFalse( GradientDescent( loss='hinge' ).supports_probability )
+		self.assertTrue( GradientDescent( loss='log_loss' ).supports_probability )
+		estimators = [ ('logistic', LogisticRegression( )), ('tree', DecisionTreeClassifier( )) ]
+		self.assertFalse( VotingModel( estimators=estimators, vote='hard' ).supports_probability )
+		self.assertTrue( VotingModel( estimators=estimators, vote='soft' ).supports_probability )

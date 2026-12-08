@@ -378,20 +378,11 @@ classification models, summarizing correct and incorrect predictions against act
 counts of true positives (TP), true negatives (TN), false positives (FP), and false negatives (FN),
 mapping the model's accuracy, precision, and recall'''
 
-PERCLASS_ACCURACY = r'''Per-class accuracy is a classification model evaluation metric that
-measures the proportion of correct predictions for a specific class out of all samples
-belonging to that class. '''
+PERCLASS_ACCURACY = '''The proportion of correctly predicted observations among actual observations of a class is class recall.'''
 
-PREDICTION_CONFIDENCE = '''Prediction confidence intervals quantify the uncertainty of a model's
-prediction for a new data point, typically providing a range (e.g., 95% confidence) within
-which an individual future observation is expected to fall. While confidence intervals estimate
-the mean response, prediction intervals are always wider because they account for both model
-uncertainty and individual data variability.'''
+PREDICTION_CONFIDENCE = '''The predicted-class probability is the model's estimated probability for its predicted label. It is not a prediction interval or a guarantee of correctness. Only probability-capable classifiers support this diagnostic.'''
 
-ROC_CURVE = r'''A Receiver Operating Characteristic (ROC) curve is a graph visualizing the performance
-of a binary classification model across all classification thresholds. It plots the True
-Positive Rate (Sensitivity) on the y-axis against the False Positive Rate (FPR) on the x-axis.
-It helps select optimal thresholds and compares models using the Area Under the Curve (AUC).'''
+ROC_CURVE = '''ROC curves compare true positive and false positive rates across score thresholds. Binary and multiclass one-vs-rest curves use class-aligned probabilities or continuous decision scores; a class requires both positive and negative evaluation observations.'''
 
 # -----------Outliers
 
@@ -423,10 +414,7 @@ vector of numbers, belongs to some specific class. It is a type of linear classi
 a classification algorithm that makes its predictions based on a linear predictor function
 combining a set of weights with the feature vector.'''
 
-LEAST_SQUARES_CLASSIFIER = r'''Least Squares Regression fits a linear model with coefficients
-w = (w1, …, wp) to minimize the residual sum of squares between the observed targets in the dataset,
-and the targets predicted by the linear approximation.
-'''
+LEAST_SQUARES_CLASSIFIER = '''Ordinary least squares fits one continuous output per one-hot-encoded class. The predicted label is the class with the largest fitted score. These scores are not probabilities.'''
 
 LOGISTIC_REGRESSION = r''''A machine learning algorithm used for binary classification
 (predicting one of two outcomes, e.g., yes/no) by modeling probabilities using a
@@ -441,11 +429,7 @@ treated as multi-output regression, and the predicted class corresponds to the o
 with the highest value.
 '''
 
-LASSO_CLASSIFIER = r''''(Least Absolute Shrinkage and Selection Operator) is a regression analysis
-method that performs both variable selection and regularization to enhance model prediction
-accuracy and interpretability. By applying an  penalty to the regression model, it shrinks
-less important feature coefficients to exactly zero, effectively removing them.
-'''
+LASSO_CLASSIFIER = '''Lasso classification fits L1-regularized least-squares outputs for one-hot-encoded classes. The largest fitted score selects the original class label. Scores are not probabilities.'''
 
 GRADIENT_DESCENT_CLASSIFIER = r''''Linear classifiers (SVM, logistic regression, etc.) with
 Stochastic Gradient Descent (SGD) training.  This estimator implements regularized
