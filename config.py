@@ -414,7 +414,7 @@ vector of numbers, belongs to some specific class. It is a type of linear classi
 a classification algorithm that makes its predictions based on a linear predictor function
 combining a set of weights with the feature vector.'''
 
-LEAST_SQUARES_CLASSIFIER = '''Ordinary least squares fits one continuous output per one-hot-encoded class. The predicted label is the class with the largest fitted score. These scores are not probabilities.'''
+LEAST_SQUARES_CLASSIFIER = '''Direct least squares fits one continuous output per one-hot-encoded class. Weighted least squares applies training observation weights; nonnegative least squares constrains coefficients. Iterative least squares uses stochastic gradient descent with squared-error loss and no regularization. The highest class score determines the predicted label. These scores are not probabilities.'''
 
 LOGISTIC_REGRESSION = r''''A machine learning algorithm used for binary classification
 (predicting one of two outcomes, e.g., yes/no) by modeling probabilities using a

@@ -8075,10 +8075,27 @@ elif mode == 'Classification Models':
 				st.caption( 'Description', width='stretch', text_alignment='left',
 					help=cfg.LEAST_SQUARES_CLASSIFIER )
 				
-				least_squares_defaults = { 'classification_least_squares_fit_intercept': True,
+				least_squares_defaults = {
+					'classification_least_squares_method': 'ols',
+					'classification_least_squares_fit_intercept': True,
+					'classification_least_squares_copy_X': True,
+					'classification_least_squares_jobs': 1,
+					'classification_least_squares_weighting': 'balanced',
+					'classification_least_squares_schedule': 'constant',
+					'classification_least_squares_eta': 0.01,
+					'classification_least_squares_iters': 1000,
+					'classification_least_squares_tol': 0.0001,
+					'classification_least_squares_power': 0.5,
+					'classification_least_squares_training_shuffle': True,
+					'classification_least_squares_early_stopping': False,
+					'classification_least_squares_validation_fraction': 0.1,
+					'classification_least_squares_no_change': 5,
+					'classification_least_squares_average': False,
+					'classification_least_squares_split_shuffle': True,
+					'classification_least_squares_stratify': True,
 					'classification_least_squares_test_size': 20,
 					'classification_least_squares_random_state': 42 }
-				
+
 				def reset_least_squares_state( ) -> None:
 					"""
 					
@@ -8098,6 +8115,9 @@ elif mode == 'Classification Models':
 					"""
 					for reset_key, reset_value in least_squares_defaults.items( ):
 						st.session_state[ reset_key ] = reset_value
+					for reset_key in list( st.session_state.keys( ) ):
+						if reset_key.startswith( 'classification_least_squares_weight_' ):
+							del st.session_state[ reset_key ]
 					
 					st.session_state[ 'elapsed_seconds' ] = 0.0
 					st.session_state[ 'model' ]=None
@@ -8113,32 +8133,105 @@ elif mode == 'Classification Models':
 					if key not in st.session_state:
 						st.session_state[ key ] = value
 				
-				ls_c1, ls_c2, ls_c3 = st.columns( [ 0.34, 0.33, 0.33 ], border=True )
+				least_squares_method = st.selectbox( 'Estimation Method',
+					[ 'ols', 'weighted', 'nonnegative', 'iterative' ],
+					format_func=lambda value: { 'ols': 'Ordinary Least Squares',
+						'weighted': 'Weighted Least Squares', 'nonnegative': 'Nonnegative Least Squares',
+						'iterative': 'Iterative Least Squares' }[ value ],
+					key='classification_least_squares_method' )
+				ls_c1, ls_c2 = st.columns( 2, border=True )
+				ls_c3, ls_c4 = st.columns( 2, border=True )
+				least_squares_weighting = 'none'
+				least_squares_copy_X = True
+				least_squares_schedule = 'constant'
+				least_squares_eta = 0.01
+				least_squares_iters = 1000
+				least_squares_tol = 0.000001
+				least_squares_power = 0.5
+				least_squares_training_shuffle = True
+				least_squares_early = False
+				least_squares_validation = 0.1
+				least_squares_no_change = 5
+				least_squares_average = False
+				least_squares_custom = None
+				least_squares_weight_column = None
 				with ls_c1:
-					st.markdown( '###### 🎚️ Hyper Parameters' )
+					st.markdown( '###### 🎚️ Model Parameters' )
 					least_squares_fit_intercept = st.checkbox( 'Fit Intercept',
 						key='classification_least_squares_fit_intercept' )
-
+					if least_squares_method == 'iterative':
+						least_squares_schedule = st.selectbox( 'Learning Rate Schedule',
+							[ 'constant', 'invscaling', 'adaptive' ],
+							key='classification_least_squares_schedule' )
+						least_squares_eta = st.number_input( 'Initial Learning Rate',
+							min_value=0.000001, format='%.6f', key='classification_least_squares_eta' )
+						least_squares_iters = st.number_input( 'Maximum Iterations', min_value=1,
+							key='classification_least_squares_iters' )
+						if least_squares_schedule == 'invscaling':
+							least_squares_power = st.number_input( 'Power T', min_value=0.0,
+								key='classification_least_squares_power' )
+					else:
+						least_squares_copy_X = st.checkbox( 'Copy Feature Matrix',
+							key='classification_least_squares_copy_X',
+							help='The estimator copy setting does not modify Mathy model input data.' )
+						if least_squares_method == 'nonnegative':
+							st.caption( 'Coefficients are constrained to nonnegative values.' )
+						if least_squares_method == 'weighted':
+							least_squares_weighting = st.selectbox( 'Weighting Method',
+								[ 'balanced', 'custom', 'sample' ],
+								key='classification_least_squares_weighting' )
+							if least_squares_weighting == 'custom':
+								least_squares_custom = {
+									label: st.number_input( f'Weight: {label}', min_value=0.0,
+										value=1.0, key=f'classification_least_squares_weight_{index}_{label}' )
+									for index, label in enumerate( np.unique( y ) ) }
+							elif least_squares_weighting == 'sample':
+								weight_columns = [ column for column in df_original.select_dtypes(
+									include='number' ).columns if column not in active_features and column not in st.session_state.get( 'features', [ ] ) and
+									column != target_name ]
+								if weight_columns:
+									least_squares_weight_column = st.selectbox( 'Sample Weight Column',
+										weight_columns, key='classification_least_squares_weight_column' )
+								else:
+									st.info( 'No unused numeric weight column is available.' )
 				with ls_c2:
+					st.markdown( '###### ⚙️ Solver Configuration' )
+					least_squares_jobs = st.selectbox( 'Parallel Jobs', [ 1, 2, 4, -1 ],
+						key='classification_least_squares_jobs',
+						help='Parallelism applies only where the estimator supports it.' )
+					if least_squares_method == 'iterative':
+						least_squares_tol = st.number_input( 'Convergence Tolerance', min_value=0.0,
+							format='%.6f', key='classification_least_squares_tol' )
+						least_squares_training_shuffle = st.checkbox( 'Shuffle Training Observations',
+							key='classification_least_squares_training_shuffle' )
+						least_squares_average = st.checkbox( 'Average Coefficients',
+							key='classification_least_squares_average' )
+						least_squares_early = st.checkbox( 'Early Stopping',
+							key='classification_least_squares_early_stopping' )
+						if least_squares_early:
+							least_squares_validation = st.slider( 'Validation Fraction', 0.05, 0.4,
+								step=0.05, key='classification_least_squares_validation_fraction' )
+						least_squares_no_change = st.number_input( 'Iterations Without Improvement',
+							min_value=1, key='classification_least_squares_no_change' )
+					else:
+						st.caption( 'Dense direct least-squares solver; iterative tolerance does not apply.' )
+				with ls_c3:
 					st.markdown( '###### 🚦 Data Split' )
 					least_squares_test_size = st.slider( 'Test Set Size (%)', min_value=10,
-						max_value=30, step=1,
-						value=int( st.session_state[ 'classification_least_squares_test_size' ] ),
-						key='classification_least_squares_test_size' ) / 100.0
-				
-				with ls_c3:
+						max_value=50, step=1, key='classification_least_squares_test_size' ) / 100.0
+					least_squares_split_shuffle = st.checkbox( 'Shuffle Before Splitting',
+						key='classification_least_squares_split_shuffle' )
+					least_squares_stratify = st.checkbox( 'Stratified Sampling',
+						disabled=not least_squares_split_shuffle,
+						key='classification_least_squares_stratify' ) and least_squares_split_shuffle
+				with ls_c4:
 					st.markdown( '###### 🏃 Run Configuration' )
 					least_squares_random_state = st.number_input( 'Random State', min_value=0,
-						value=int(
-							st.session_state[ 'classification_least_squares_random_state' ] ),
-						step=1, key='classification_least_squares_random_state' )
-					
-					st.caption(
-						f'Rows: {len( df_model ):,} | Features: {len( active_features ):,} | '
+						key='classification_least_squares_random_state' )
+					st.caption( f'Rows: {len( df_model ):,} | Features: {len( active_features ):,} | '
 						f'Classes: {len( class_counts ):,}' )
-					
 					st.caption( f'Target: {target_name}' )
-				
+
 				# ------------------------------------------------------------------
 				# Model Training
 				# ------------------------------------------------------------------
@@ -8171,14 +8264,30 @@ elif mode == 'Classification Models':
 						start_time = time.perf_counter( )
 						
 						model = classification_model.LeastSquares(
-							fit_intercept=least_squares_fit_intercept,
+							fit_intercept=least_squares_fit_intercept, method=least_squares_method,
+							copy_X=least_squares_copy_X, n_jobs=least_squares_jobs,
+							weighting=least_squares_weighting, eta=least_squares_eta,
+							iters=least_squares_iters, tol=least_squares_tol,
+							shuffle=least_squares_training_shuffle, learning_schedule=least_squares_schedule,
+							power_t=least_squares_power, early_stopping=least_squares_early,
+							validation_fraction=least_squares_validation,
+							n_iter_no_change=least_squares_no_change, average=least_squares_average,
 							random=least_squares_random_state )
 						
 						X_train, X_test, y_train, y_test = model.split_data( X, y,
 							size=float( least_squares_test_size ),
-							random=int( least_squares_random_state ) )
+							random=least_squares_random_state, shuffle=least_squares_split_shuffle,
+							stratify=least_squares_stratify )
 						
-						model.fit( X_train, y_train )
+						sample_weight = None
+						if least_squares_weighting == 'custom':
+							sample_weight = np.array( [ least_squares_custom[ label ] for label in y_train ] )
+						elif least_squares_weighting == 'sample':
+							if least_squares_weight_column is None or not df_original.index.is_unique:
+								raise ValueError( 'Sample weighting requires an unused numeric column and unique row identifiers.' )
+							sample_weight = df_original.loc[ df_model.index,
+								least_squares_weight_column ].to_numpy( )[ model.train_indices ]
+						model.fit( X_train, y_train, sample_weight=sample_weight )
 						y_prediction = model.predict( X_test )
 						elapsed_seconds = float( time.perf_counter( ) - start_time )
 						
@@ -10647,23 +10756,33 @@ elif mode == 'Classification Models':
 		st.markdown( '##### Model Performance' )
 		st.caption( f'Fitted classifier: {type( model ).__name__} | '
 			f'Training rows: {len( y_train ):,} | Testing rows: {len( y_test ):,}' )
-		m1, m2, m3 = st.columns( 3, border=True )
-		with m1:
-			st.metric( 'Accuracy', f'{accuracy_score( y_test, y_prediction ):0.2%}' )
-		with m2:
-			st.metric( 'Mis-Classifications', f'{np.count_nonzero( y_test != y_prediction ):,}' )
-		with m3:
-			st.metric( 'Processing Time', f'{elapsed_seconds:0.2f} sec' )
-		m1, m2, m3 = st.columns( 3, border=True )
-		with m1:
-			st.metric( 'Balanced Accuracy', f'{balanced_accuracy_score( y_test, y_prediction ):0.2%}' )
-		with m2:
-			st.metric( 'Macro Precision', f'{precision_score( y_test, y_prediction, average="macro", zero_division=0 ):0.3f}' )
-			st.metric( 'Macro Recall', f'{recall_score( y_test, y_prediction, average="macro", zero_division=0 ):0.3f}' )
-		with m3:
-			st.metric( 'Macro F1', f'{f1_score( y_test, y_prediction, average="macro", zero_division=0 ):0.3f}' )
 		render_data_editor( df_scores, use_container_width=True,
 			key='classification_performance_scores' )
+
+		st.markdown( '##### Classification Performance Profile' )
+		training_prediction = model.predict( X_train )
+		df_generalization = pd.DataFrame( { 'Metric': [ 'Accuracy', 'Balanced Accuracy',
+			'Macro Precision', 'Macro Recall', 'Macro F1' ],
+			'Training': [ accuracy_score( y_train, training_prediction ),
+				balanced_accuracy_score( y_train, training_prediction ),
+				precision_score( y_train, training_prediction, average='macro', zero_division=0 ),
+				recall_score( y_train, training_prediction, average='macro', zero_division=0 ),
+				f1_score( y_train, training_prediction, average='macro', zero_division=0 ) ],
+			'Testing': [ accuracy_score( y_test, y_prediction ),
+				balanced_accuracy_score( y_test, y_prediction ),
+				precision_score( y_test, y_prediction, average='macro', zero_division=0 ),
+				recall_score( y_test, y_prediction, average='macro', zero_division=0 ),
+				f1_score( y_test, y_prediction, average='macro', zero_division=0 ) ] } ).melt(
+			id_vars='Metric', var_name='Partition', value_name='Score' )
+		model.prediction = y_prediction.copy( )
+		figure = px.bar( df_generalization, x='Score', y='Metric', color='Partition',
+			orientation='h', barmode='group', range_x=[ 0, 1.05 ],
+			color_discrete_sequence=[ '#60A5FA', '#2DD4BF' ], text='Score' )
+		figure.update_traces( texttemplate='%{x:.1%}' )
+		figure.update_xaxes( tickformat='.0%' )
+		figure.update_yaxes( autorange='reversed' )
+		render_mathy_plotly_chart( figure, 'classification_generalization_chart',
+			'mathy_classification_generalization', 'Classification Performance Profile', 400 )
 
 		# ------------------------------------------------------------------
 		# Predictions
@@ -10738,46 +10857,6 @@ elif mode == 'Classification Models':
 		render_mathy_plotly_chart( figure, 'classification_observed_predicted_chart',
 			'mathy_classification_observed_predicted', 'Classification Error Distribution', 500 )
 
-		# ------------------------------------------------------------------
-		# Misclassification Analysis
-		# ------------------------------------------------------------------
-		blue_divider( )
-		st.markdown( '##### Misclassification Analysis' )
-		df_errors = pd.DataFrame( { 'Actual': y_test, 'Predicted': y_prediction } )
-		df_errors = df_errors.loc[ df_errors[ 'Actual' ] != df_errors[ 'Predicted' ] ]
-		if df_errors.empty:
-			st.success( 'No misclassifications in the evaluation partition.' )
-		else:
-			df_errors = df_errors.value_counts( ).rename( 'Count' ).reset_index( )
-			df_errors[ 'Error' ] = df_errors[ 'Actual' ].astype( str ) + ' → ' + df_errors[ 'Predicted' ].astype( str )
-			figure = px.bar( df_errors, x='Count', y='Error', orientation='h', text_auto=True )
-			figure.update_yaxes( autorange='reversed' )
-			render_mathy_plotly_chart( figure, 'classification_error_pairs_chart',
-				'mathy_classification_error_pairs', 'Misclassification Analysis', 500 )
-
-		# ------------------------------------------------------------------
-		# Generalization Performance
-		# ------------------------------------------------------------------
-		blue_divider( )
-		st.markdown( '##### Generalization Performance' )
-		training_prediction = model.predict( X_train )
-		df_generalization = pd.DataFrame( { 'Metric': [ 'Accuracy', 'Macro F1' ],
-			'Training': [ accuracy_score( y_train, training_prediction ),
-				f1_score( y_train, training_prediction, average='macro', zero_division=0 ) ],
-			'Testing': [ accuracy_score( y_test, y_prediction ),
-				f1_score( y_test, y_prediction, average='macro', zero_division=0 ) ] } ).melt(
-			id_vars='Metric', var_name='Partition', value_name='Score' )
-		model.prediction = y_prediction.copy( )
-		figure = px.bar( df_generalization, x='Metric', y='Score', color='Partition',
-			barmode='group', range_y=[ 0, 1.05 ], color_discrete_sequence=[ '#60A5FA', '#2DD4BF' ] )
-		render_mathy_plotly_chart( figure, 'classification_generalization_chart',
-			'mathy_classification_generalization', 'Generalization Performance', 500 )
-
-		# ------------------------------------------------------------------
-		# Advanced Classification Diagnostics
-		# ------------------------------------------------------------------
-		blue_divider( )
-		st.markdown( '##### Advanced Classification Diagnostics' )
 		proba = None
 		decision = None
 		if model.supports_probability:
@@ -10802,6 +10881,130 @@ elif mode == 'Classification Models':
 				decision = None
 				st.warning( f'Decision scores unavailable: {e}' )
 
+		# ------------------------------------------------------------------
+		# Misclassification Analysis
+		# ------------------------------------------------------------------
+		blue_divider( )
+		st.markdown( '##### Misclassification Analysis' )
+		error_mask = y_test != y_prediction
+		error_count = np.count_nonzero( error_mask )
+		if not error_count:
+			st.success( 'No misclassifications in the evaluation partition.' )
+		else:
+			df_errors = pd.DataFrame( { 'Actual': y_test[ error_mask ],
+				'Predicted': y_prediction[ error_mask ] } )
+			df_pairs = df_errors.value_counts( ).rename( 'Count' ).reset_index( )
+			df_pairs[ 'Share of Errors (%)' ] = 100 * df_pairs[ 'Count' ] / error_count
+			st.caption( f'{error_count:,} of {len( y_test ):,} test observations misclassified '
+				f'({error_count / len( y_test ):0.2%}); {len( df_pairs ):,} distinct error pairs.' )
+			render_data_editor( df_pairs, use_container_width=True,
+				key='classification_error_pairs_table' )
+			if model.test_indices is None or len( model.test_indices ) != len( y_test ):
+				st.info( 'Retrain the model to capture evaluation observation identifiers.' )
+			else:
+				feature_names = df_trained.columns[ :-1 ].tolist( )
+				df_observations = pd.DataFrame( X_test, columns=feature_names )
+				# Keep diagnostic metadata separate from feature names that may collide.
+				metadata_names = [ 'Observation', 'Model Row', 'Actual Class', 'Predicted Class', 'Outcome' ]
+				for index, name in enumerate( metadata_names ):
+					while name in df_observations.columns or name in metadata_names[ :index ]:
+						name = f'_{name}'
+					metadata_names[ index ] = name
+				observation_name, position_name, actual_name, predicted_name, outcome_name = metadata_names
+				df_observations.insert( 0, observation_name, df_trained.index.take( model.test_indices ) )
+				df_observations.insert( 1, position_name, model.test_indices )
+				df_observations[ actual_name ] = y_test
+				df_observations[ predicted_name ] = y_prediction
+				df_observations[ outcome_name ] = np.where( error_mask, 'Incorrect', 'Correct' )
+				if proba is not None:
+					probability_name = 'Predicted Probability'
+					while probability_name in df_observations.columns:
+						probability_name = f'_{probability_name}'
+					predicted_indices = pd.Index( class_labels ).get_indexer( y_prediction )
+					df_observations[ probability_name ] = proba[
+						np.arange( len( y_test ) ), predicted_indices ]
+				if decision is not None:
+					margin_name = 'Decision Margin'
+					while margin_name in df_observations.columns:
+						margin_name = f'_{margin_name}'
+					ordered_scores = np.sort( decision, axis=1 )
+					df_observations[ margin_name ] = ordered_scores[ :, -1 ] - ordered_scores[ :, -2 ]
+				st.markdown( '###### Misclassified Test Observations' )
+				render_data_editor( df_observations.loc[ error_mask ].copy( ), use_container_width=True,
+					key='classification_error_observations_table' )
+				st.markdown( '###### Classification Errors by Feature' )
+				axis1, axis2 = st.columns( 2 )
+				with axis1:
+					error_x = st.selectbox( 'X Feature', feature_names,
+						key='classification_error_x' )
+				with axis2:
+					error_y = st.selectbox( 'Y Feature', feature_names,
+						index=min( 1, len( feature_names ) - 1 ), key='classification_error_y' )
+				df_plot = df_observations.copy( )
+				df_plot[ actual_name ] = df_plot[ actual_name ].astype( str )
+				df_plot[ predicted_name ] = df_plot[ predicted_name ].astype( str )
+				hover_columns = [ observation_name, position_name, actual_name, predicted_name ]
+				if proba is not None:
+					hover_columns.append( probability_name )
+				if decision is not None:
+					hover_columns.append( margin_name )
+				if len( feature_names ) == 1 or error_x == error_y:
+					figure = px.strip( df_plot, x=error_x, y=actual_name,
+						color=outcome_name, hover_data=hover_columns,
+						color_discrete_map={ 'Correct': '#60A5FA', 'Incorrect': '#DC2626' } )
+				else:
+					figure = px.scatter( df_plot, x=error_x, y=error_y, color=actual_name,
+						symbol=outcome_name, hover_data=hover_columns,
+						symbol_map={ 'Correct': 'circle', 'Incorrect': 'x' } )
+					for trace in figure.data:
+						if trace.marker.symbol == 'x':
+							trace.update( marker={ 'size': 13, 'line': { 'width': 2, 'color': '#DC2626' } } )
+						else:
+							trace.update( marker={ 'size': 7, 'opacity': 0.65 } )
+				render_mathy_plotly_chart( figure, 'classification_error_pairs_chart',
+					'mathy_classification_error_pairs', 'Classification Errors by Feature', 400 )
+
+		if isinstance( model, classification_model.LeastSquares ):
+			with st.expander( 'Least Squares Diagnostics', expanded=False ):
+				st.caption( f'Estimation method: {model.method} | Fit intercept: {model.fit_intercept} | '
+					f'Weighting: {model.weighting} | Parallel jobs: {model.n_jobs}' )
+				df_coefficients = pd.DataFrame( model.weights.T,
+					index=df_trained.columns[ :-1 ], columns=[ str( label ) for label in model.labels ] )
+				coefficient_feature_name = 'Feature'
+				while coefficient_feature_name in df_coefficients.columns:
+					coefficient_feature_name = f'_{coefficient_feature_name}'
+				df_coefficients = df_coefficients.rename_axis( coefficient_feature_name ).reset_index( )
+				render_data_editor( df_coefficients, use_container_width=True,
+					key='classification_least_squares_coefficients' )
+				figure = px.bar( df_coefficients.melt( id_vars=coefficient_feature_name, var_name='Class',
+					value_name='Coefficient' ), x='Coefficient', y=coefficient_feature_name, color='Class',
+					barmode='group', orientation='h' )
+				render_mathy_plotly_chart( figure, 'classification_least_squares_coefficients_chart',
+					'mathy_classification_least_squares_coefficients', 'Class Coefficients', 400 )
+				intercepts = model.model.intercept_
+				if model.method == 'iterative' and len( model.labels ) == 2:
+					intercepts = np.concatenate( ( -intercepts, intercepts ) )
+				if np.ndim( intercepts ) == 0:
+					intercepts = np.full( len( model.labels ), intercepts )
+				df_diagnostics = pd.DataFrame( { 'Class': model.labels, 'Intercept': intercepts } )
+				if model.residual_sum_squares is not None:
+					df_diagnostics[ 'Training Residual Sum of Squares' ] = model.residual_sum_squares
+				render_data_editor( df_diagnostics, use_container_width=True,
+					key='classification_least_squares_diagnostics' )
+				if model.method in ( 'ols', 'weighted' ) and not model.positive:
+					singular = model.model.singular_
+					condition = singular[ 0 ] / singular[ -1 ] if singular[ -1 ] > 0 else np.inf
+					st.caption( f'Matrix rank: {model.model.rank_} | Singular-value ratio: {condition:0.4g}' )
+					render_data_editor( pd.DataFrame( { 'Singular Value': singular } ),
+						use_container_width=True, key='classification_least_squares_singular_values' )
+				elif model.method == 'iterative':
+					st.caption( f'Convergence iterations: {model.iterations}' )
+
+		# ------------------------------------------------------------------
+		# Advanced Classification Diagnostics
+		# ------------------------------------------------------------------
+		blue_divider( )
+		st.markdown( '##### Advanced Classification Diagnostics' )
 		curve_scores = proba if proba is not None else decision
 		if curve_scores is not None:
 			roc_figure = go.Figure( )
