@@ -105,7 +105,8 @@ class UIIntegrationContracts( unittest.TestCase ):
 			tree = ast.parse( path.read_text( encoding='utf-8' ) )
 			function = next( node for node in tree.body if isinstance( node, ast.FunctionDef )
 				and node.name == 'is_unmodified_model_input' )
-			namespace = { 'pd': pd }
+			from typing import List
+			namespace = { 'pd': pd, 'List': List }
 			exec( compile( ast.Module( body=[ function ], type_ignores=[ ] ),
 				str( path ), 'exec' ), namespace )
 			guard = namespace[ 'is_unmodified_model_input' ]
