@@ -147,6 +147,8 @@ class Classifier( ):
 	classification_report: Optional[ Dict[ str, Any ] ]
 	confusion_matrix_values: Optional[ np.ndarray ]
 	markers: Optional[ List[ str ] ]
+	train_indices: Optional[ np.ndarray ]
+	test_indices: Optional[ np.ndarray ]
 	
 	def __init__( self ) -> None:
 		"""Initialize Classifier.
@@ -174,6 +176,8 @@ class Classifier( ):
 		self.testing_score = None
 		self.classification_report = None
 		self.confusion_matrix_values = None
+		self.train_indices = None
+		self.test_indices = None
 	
 	@property
 	def is_fitted( self ) -> bool:
@@ -652,7 +656,15 @@ class Perceptron( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			return split( X, y, test_size=size, random_state=random )
+			self.X = X
+			self.y = y
+			self.test_size = size
+			self.split_random_state = random
+			self.row_indices = np.arange( len( self.y ) )
+			X_train, X_test, y_train, y_test, self.train_indices, self.test_indices = split(
+				self.X, self.y, self.row_indices, test_size=self.test_size,
+				random_state=self.split_random_state )
+			return X_train, X_test, y_train, y_test
 		except Exception as e:
 			exception = Error( e )
 			exception.module = 'mathy'
@@ -902,7 +914,17 @@ class LeastSquares( Classifier ):
 	    function of the independent variable
 	
 	Attributes:
-	    model (skc.LinearRegression): Ordinary least-squares estimator.
+	    model (skc.LinearRegression | skc.SGDClassifier): Direct or iterative estimator.
+	    method (str): Estimation method (ols, weighted, nonnegative, iterative).
+	    copy_X (bool): Estimator copy configuration; caller input is preserved.
+	    positive (bool): Enforce nonnegative direct-solver coefficients.
+	    tol (float): Solver tolerance where applicable.
+	    n_jobs (int): Parallel job count.
+	    weighting (str): Weighting strategy.
+	    sample_weight (Optional[np.ndarray]): Training observation weights.
+	    train_indices (Optional[np.ndarray]): Training row positions.
+	    test_indices (Optional[np.ndarray]): Testing row positions.
+	    residual_sum_squares (Optional[np.ndarray]): Direct-solver training residual sums.
 	    class_labels (Optional[np.ndarray]): Original fitted labels in score-column order.
 	    X (Optional[np.ndarray]): Active feature matrix.
 	    y (Optional[np.ndarray]): Training labels.
@@ -979,7 +1001,19 @@ class LeastSquares( Classifier ):
 		    penalty (Optional[str]): Regularization penalty assigned to the estimator.
 		    random (int): Random seed used for reproducible partitioning.
 		    fit_intercept (bool): Whether to fit the intercept.
-		    Legacy alpha, eta, iters, shuffle and penalty are retained for caller compatibility; OLS does not use them.
+		    method (str): Estimation method.
+		    copy_X (bool): Whether the estimator copies its inputs.
+		    positive (bool): Enforce nonnegative direct coefficients.
+		    tol (float): Solver tolerance.
+		    n_jobs (int): Parallel jobs.
+		    weighting (str): Training weight strategy.
+		    learning_schedule (str): Iterative learning-rate schedule.
+		    power_t (float): Inverse scaling exponent.
+		    early_stopping (bool): Enable iterative validation stopping.
+		    validation_fraction (float): Iterative validation proportion.
+		    n_iter_no_change (int): Iterations without improvement.
+		    average (bool): Average iterative coefficients.
+		    Legacy alpha and penalty are retained for compatibility and do not regularize least squares.
 		
 		Returns:
 		    None: This method initializes the object and does not return a value."""
@@ -1096,8 +1130,10 @@ class LeastSquares( Classifier ):
 		Raises:
 		    Exception: Raised when validation fails or required fitted metadata is unavailable.
 		    AttributeError: Raised when the `weights` operation cannot complete."""
-		if not hasattr( self.model, 'coef_' ):
+		if not self.is_fitted:
 			raise AttributeError( 'The model data has not been trained!' )
+		if self.method == 'iterative' and len( self.class_labels ) == 2:
+			return np.vstack( ( -self.model.coef_, self.model.coef_ ) )
 		return self.model.coef_
 	
 	@property
@@ -1158,7 +1194,9 @@ class LeastSquares( Classifier ):
 		    X (np.ndarray): Training data of shape (n_samples, n_features).
 		    y (np.ndarray): Target labels of shape (n_samples).
 		    size (float): Testing-set proportion used for train/test partitioning.
-		    random (int): Random seed used for reproducible partitioning or estimator behavior.
+		    random (int): Random seed used for reproducible partitioning.
+		    shuffle (bool): Shuffle observations before splitting.
+		    stratify (bool): Preserve class proportions when splitting.
 		
 		Returns:
 		    Tuple: Training features, testingfeatures, training labels, and testing labels.
@@ -1233,6 +1271,7 @@ class LeastSquares( Classifier ):
 		Args:
 		    X (np.ndarray): Training data of shape (n_samples, n_features).
 		    y (np.ndarray): Target labels of shape (n_samples).
+		    sample_weight (Optional[np.ndarray]): Aligned training weights for custom or sample weighting.
 		
 		Returns:
 		    LeastSquares | None: Fitted classifier class/object instance.
@@ -1264,8 +1303,10 @@ class LeastSquares( Classifier ):
 					raise ValueError( 'Sample weights must be finite, nonnegative and aligned with training labels.' )
 			if self.method == 'iterative':
 				self.model.fit( self.X, self.y )
+				self.residual_sum_squares = None
 			else:
-				self.model.fit( self.X.copy( ), self.encoded_targets,
+				self.fit_X = self.X.copy( ) if not self.copy_X else self.X
+				self.model.fit( self.fit_X, self.encoded_targets,
 					sample_weight=self.sample_weight )
 				residual = self.encoded_targets - self.model.predict( self.X )
 				self.residual_sum_squares = np.sum( residual ** 2, axis=0 )
@@ -1685,8 +1726,14 @@ class LogisticRegression( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			X_train, X_test, y_train, y_test = split( X, y, test_size=size,
-				random_state=random, )
+			self.X = X
+			self.y = y
+			self.test_size = size
+			self.split_random_state = random
+			self.row_indices = np.arange( len( self.y ) )
+			X_train, X_test, y_train, y_test, self.train_indices, self.test_indices = split(
+				self.X, self.y, self.row_indices, test_size=self.test_size,
+				random_state=self.split_random_state )
 			return X_train, X_test, y_train, y_test
 		except Exception as e:
 			exception = Error( e )
@@ -2171,8 +2218,14 @@ class Ridge( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			X_train, X_test, y_train, y_test = split(
-				X, y, test_size=size, random_state=random )
+			self.X = X
+			self.y = y
+			self.test_size = size
+			self.split_random_state = random
+			self.row_indices = np.arange( len( self.y ) )
+			X_train, X_test, y_train, y_test, self.train_indices, self.test_indices = split(
+				self.X, self.y, self.row_indices, test_size=self.test_size,
+				random_state=self.split_random_state )
 			return (X_train, X_test, y_train, y_test)
 		except Exception as e:
 			exception = Error( e )
@@ -2603,7 +2656,14 @@ class Lasso( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			X_train, X_test, y_train, y_test = split( X, y, test_size=size, random_state=random )
+			self.X = X
+			self.y = y
+			self.test_size = size
+			self.split_random_state = random
+			self.row_indices = np.arange( len( self.y ) )
+			X_train, X_test, y_train, y_test, self.train_indices, self.test_indices = split(
+				self.X, self.y, self.row_indices, test_size=self.test_size,
+				random_state=self.split_random_state )
 			return (X_train, X_test, y_train, y_test)
 		except Exception as e:
 			exception = Error( e )
@@ -2962,7 +3022,14 @@ class GradientDescent( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			X_train, X_test, y_train, y_test = split( X, y, test_size=size, random_state=random )
+			self.X = X
+			self.y = y
+			self.test_size = size
+			self.split_random_state = random
+			self.row_indices = np.arange( len( self.y ) )
+			X_train, X_test, y_train, y_test, self.train_indices, self.test_indices = split(
+				self.X, self.y, self.row_indices, test_size=self.test_size,
+				random_state=self.split_random_state )
 			return (X_train, X_test, y_train, y_test)
 		except Exception as e:
 			exception = Error( e )
@@ -3411,7 +3478,14 @@ class NearestNeighbor( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			X_train, X_test, y_train, y_test = split( X, y, test_size=size, random_state=random, )
+			self.X = X
+			self.y = y
+			self.test_size = size
+			self.split_random_state = random
+			self.row_indices = np.arange( len( self.y ) )
+			X_train, X_test, y_train, y_test, self.train_indices, self.test_indices = split(
+				self.X, self.y, self.row_indices, test_size=self.test_size,
+				random_state=self.split_random_state )
 			return X_train, X_test, y_train, y_test
 		except Exception as e:
 			exception = Error( e )
@@ -3954,7 +4028,15 @@ class DecisionTree( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			return split( X, y, test_size=size, random_state=random )
+			self.X = X
+			self.y = y
+			self.test_size = size
+			self.split_random_state = random
+			self.row_indices = np.arange( len( self.y ) )
+			X_train, X_test, y_train, y_test, self.train_indices, self.test_indices = split(
+				self.X, self.y, self.row_indices, test_size=self.test_size,
+				random_state=self.split_random_state )
+			return X_train, X_test, y_train, y_test
 		except Exception as e:
 			exception = Error( e )
 			exception.module = 'mathy'
@@ -4480,7 +4562,14 @@ class RandomForest( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			X_train, X_test, y_train, y_test = split( X, y, test_size=size, random_state=random )
+			self.X = X
+			self.y = y
+			self.test_size = size
+			self.split_random_state = random
+			self.row_indices = np.arange( len( self.y ) )
+			X_train, X_test, y_train, y_test, self.train_indices, self.test_indices = split(
+				self.X, self.y, self.row_indices, test_size=self.test_size,
+				random_state=self.split_random_state )
 			return X_train, X_test, y_train, y_test
 		except Exception as e:
 			exception = Error( e )
@@ -5018,7 +5107,14 @@ class GradientBoost( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			X_train, X_test, y_train, y_test = split( X, y, test_size=size, random_state=random )
+			self.X = X
+			self.y = y
+			self.test_size = size
+			self.split_random_state = random
+			self.row_indices = np.arange( len( self.y ) )
+			X_train, X_test, y_train, y_test, self.train_indices, self.test_indices = split(
+				self.X, self.y, self.row_indices, test_size=self.test_size,
+				random_state=self.split_random_state )
 			return X_train, X_test, y_train, y_test
 		except Exception as e:
 			exception = Error( e )
@@ -5567,7 +5663,15 @@ class AdaptiveBoost( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			return split( X, y, test_size=size, random_state=random )
+			self.X = X
+			self.y = y
+			self.test_size = size
+			self.split_random_state = random
+			self.row_indices = np.arange( len( self.y ) )
+			X_train, X_test, y_train, y_test, self.train_indices, self.test_indices = split(
+				self.X, self.y, self.row_indices, test_size=self.test_size,
+				random_state=self.split_random_state )
+			return X_train, X_test, y_train, y_test
 		except Exception as e:
 			exception = Error( e )
 			exception.module = 'mathy'
@@ -6059,7 +6163,14 @@ class BaggingModel( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			X_train, X_test, y_train, y_test = split( X, y, test_size=size, random_state=random )
+			self.X = X
+			self.y = y
+			self.test_size = size
+			self.split_random_state = random
+			self.row_indices = np.arange( len( self.y ) )
+			X_train, X_test, y_train, y_test, self.train_indices, self.test_indices = split(
+				self.X, self.y, self.row_indices, test_size=self.test_size,
+				random_state=self.split_random_state )
 			return X_train, X_test, y_train, y_test
 		except Exception as e:
 			exception = Error( e )
@@ -6507,7 +6618,14 @@ class VotingModel( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			X_train, X_test, y_train, y_test = split( X, y, test_size=size, random_state=random )
+			self.X = X
+			self.y = y
+			self.test_size = size
+			self.split_random_state = random
+			self.row_indices = np.arange( len( self.y ) )
+			X_train, X_test, y_train, y_test, self.train_indices, self.test_indices = split(
+				self.X, self.y, self.row_indices, test_size=self.test_size,
+				random_state=self.split_random_state )
 			return (X_train, X_test, y_train, y_test)
 		except Exception as e:
 			exception = Error( e )
@@ -6891,7 +7009,14 @@ class StackingModel( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			X_train, X_test, y_train, y_test = split( X, y, test_size=size, random_state=random )
+			self.X = X
+			self.y = y
+			self.test_size = size
+			self.split_random_state = random
+			self.row_indices = np.arange( len( self.y ) )
+			X_train, X_test, y_train, y_test, self.train_indices, self.test_indices = split(
+				self.X, self.y, self.row_indices, test_size=self.test_size,
+				random_state=self.split_random_state )
 			return (X_train, X_test, y_train, y_test)
 		except Exception as e:
 			exception = Error( e )
@@ -7354,7 +7479,14 @@ class SupportVector( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			X_train, X_test, y_train, y_test = split( X, y, test_size=size, random_state=random )
+			self.X = X
+			self.y = y
+			self.test_size = size
+			self.split_random_state = random
+			self.row_indices = np.arange( len( self.y ) )
+			X_train, X_test, y_train, y_test, self.train_indices, self.test_indices = split(
+				self.X, self.y, self.row_indices, test_size=self.test_size,
+				random_state=self.split_random_state )
 			return X_train, X_test, y_train, y_test
 		except Exception as e:
 			exception = Error( e )
@@ -7865,7 +7997,15 @@ class MultiLayerPerceptron( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			return split( X, y, test_size=size, random_state=random )
+			self.X = X
+			self.y = y
+			self.test_size = size
+			self.split_random_state = random
+			self.row_indices = np.arange( len( self.y ) )
+			X_train, X_test, y_train, y_test, self.train_indices, self.test_indices = split(
+				self.X, self.y, self.row_indices, test_size=self.test_size,
+				random_state=self.split_random_state )
+			return X_train, X_test, y_train, y_test
 		except Exception as e:
 			exception = Error( e )
 			exception.module = 'mathy'
