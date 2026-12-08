@@ -1283,7 +1283,8 @@ def record_classification_feature_charts( method: str, operation: str, source_co
 def render_nonlinear_embeddings( prefix: str, df_working: pd.DataFrame,
 	df_processed: Optional[ pd.DataFrame ], clear_results: Optional[ Callable[ [ ], None ] ]=None,
 	commit_processed: Optional[ Callable[ [ pd.DataFrame, pd.DataFrame, List[ str ], bool ], None ] ]=None,
-	record_embedding: Optional[ Callable[ [ str, List[ str ], pd.DataFrame, pd.DataFrame ], None ] ]=None ) -> None:
+	record_embedding: Optional[ Callable[ [ str, List[ str ], pd.DataFrame, pd.DataFrame ], None ] ]=None,
+	reset_processed: Optional[ Callable[ [ ], None ] ]=None ) -> None:
 	"""Render the four non-linear embedding controls for a model mode.
 
 	Purpose:
@@ -1396,6 +1397,10 @@ def render_nonlinear_embeddings( prefix: str, df_working: pd.DataFrame,
 
 				with reset_col:
 					if st.button( 'Reset', icon='🔁', key=f'{key}_reset', use_container_width=True ):
+						if reset_processed is not None:
+							reset_processed( )
+							st.success( 'Engineered data cleared.' )
+							st.rerun( )
 						if clear_results is not None:
 							clear_results( )
 						baseline = st.session_state.get( f'{prefix}_embedding_baseline' )
@@ -11130,7 +11135,7 @@ elif mode == 'Regression Models':
 		# ======================================================================================
 		# Data Selection
 		# ======================================================================================
-		st.markdown( '##### Data Selection' )
+		st.markdown( '##### Data Shaping' )
 		st.caption( f'Samples: {len( df_original ):,} | '
 		            f'Features: {len( df_original.columns ):,}' )
 		
@@ -11179,6 +11184,8 @@ elif mode == 'Regression Models':
 				st.session_state[ 'regression_embedding_baseline' ] = (
 					df_working.copy( ), features.copy( ), st.session_state[ 'targets' ].copy( ) )
 				st.session_state[ 'df_working' ] = df_working.copy( )
+				st.session_state[ 'regression_pipeline_processed' ] = None
+				st.session_state[ 'regression_pipeline_engineered' ] = None
 				st.session_state[ 'df_processed' ] = pd.DataFrame( )
 				st.session_state[ 'df_model' ] = pd.DataFrame( )
 				st.session_state[ 'df_scores' ] = pd.DataFrame( )
@@ -11241,11 +11248,66 @@ elif mode == 'Regression Models':
 		
 		render_data_editor( df_working, key='regression_working_data', use_container_width=True )
 		
+		def commit_regression_stage( df_frame: pd.DataFrame, engineered: bool ) -> None:
+			"""Commit a successful transformation and invalidate downstream model results.
+
+			Args:
+			    df_frame (pd.DataFrame): Completed transformation result.
+			    engineered (bool): Whether the operation belongs to feature engineering.
+			"""
+			throw_if( 'df_frame', df_frame )
+			base = st.session_state.get( 'regression_pipeline_processed' )
+			if engineered:
+				prior = st.session_state.get( 'regression_pipeline_engineered' )
+				if prior is not None:
+					base = prior
+			else:
+				st.session_state[ 'regression_pipeline_engineered' ] = None
+			if base is None:
+				base = st.session_state.get( 'regression_embedding_baseline' )
+			target_names = [ column for column in st.session_state.get( 'targets', [ ] )
+				if column in df_frame.columns ]
+			if base is not None:
+				previous_frame, previous_features, previous_targets = base
+				target_names = [ column for column in previous_targets if column in df_frame.columns ]
+				if any( column not in df_frame.columns for column in previous_targets ):
+					target_names = [ column for column in st.session_state.get( 'targets', [ ] )
+						if column in df_frame.columns ]
+			st.session_state[ 'targets' ] = target_names
+			st.session_state[ 'features' ] = [ column for column in df_frame.columns
+				if column not in target_names ]
+			stage_key = 'regression_pipeline_engineered' if engineered else 'regression_pipeline_processed'
+			st.session_state[ stage_key ] = (df_frame.copy( ),
+				st.session_state[ 'features' ].copy( ), target_names.copy( ))
+			st.session_state[ 'df_processed' ] = df_frame.copy( )
+			commit_frame( df_frame )
+			clear_regression_results( )
+
+		def reset_regression_stage( engineered: bool ) -> None:
+			"""Clear a transformation stage and restore its upstream data contract."""
+			st.session_state[ 'regression_pipeline_engineered' ] = None
+			if not engineered:
+				st.session_state[ 'regression_pipeline_processed' ] = None
+			base = st.session_state.get( 'regression_pipeline_processed' )
+			if base is None:
+				base = st.session_state.get( 'regression_embedding_baseline' )
+			if base is not None:
+				df_frame, feature_names, target_names = base
+				st.session_state[ 'features' ] = feature_names.copy( )
+				st.session_state[ 'targets' ] = target_names.copy( )
+				commit_frame( df_frame )
+			processed = st.session_state.get( 'regression_pipeline_processed' )
+			st.session_state[ 'df_processed' ] = processed[ 0 ].copy( ) if processed is not None else pd.DataFrame( )
+			clear_regression_results( )
+
+		processed_stage = st.session_state.get( 'regression_pipeline_processed' )
+		df_preprocessing = processed_stage[ 0 ].copy( ) if processed_stage is not None else df_working.copy( )
+		df_processed = df_preprocessing.copy( )
 		# -----------------------------------------------------------------
 		# Data Processing
 		# -----------------------------------------------------------------
 		blue_divider( )
-		st.markdown( '##### Data Processing' )
+		st.markdown( '##### Data Preprocessing' )
 		feature_c1, feature_c2 = st.columns( [ 0.50, 0.50 ], border=True )
 		with feature_c1:
 			with st.expander( label='Data Scaling', icon='⚖️', key='regression_scalers' ):
@@ -11253,7 +11315,7 @@ elif mode == 'Regression Models':
 					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
 						help=cfg.STANDARD_SCALER )
 					
-					columns = st.multiselect( 'Columns', options=df_working.columns,
+					columns = st.multiselect( 'Columns', options=df_preprocessing.columns,
 						key='regression_standard_scaler_cols' )
 					
 					# Apply Button
@@ -11263,20 +11325,20 @@ elif mode == 'Regression Models':
 								key='regression_standard_scaler_apply' ):
 							if columns:
 								scaler = StandardScaler( )
-								df_processed = df_working.copy( )
+								df_processed = df_preprocessing.copy( )
 								result = scaler.fit_transform(
 									df_processed[ columns ].to_numpy( ) )
 								df_processed[ columns ] = result
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, False )
 								st.success( 'Standard Scaler applied.' )
 					
 					# Reset Button
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='regression_standard_reset',
 								use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( False )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 				
@@ -11284,7 +11346,7 @@ elif mode == 'Regression Models':
 					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
 						help=cfg.MINMAX_SCALER )
 					
-					scale_cols = st.multiselect( 'Columns', options=df_working.columns,
+					scale_cols = st.multiselect( 'Columns', options=df_preprocessing.columns,
 						key='regression_minmax_scaler_cols' )
 					
 					# Apply Button
@@ -11294,12 +11356,12 @@ elif mode == 'Regression Models':
 								use_container_width=True ):
 							if scale_cols:
 								scaler = MinMaxScaler( )
-								df_processed = df_working.copy( )
+								df_processed = df_preprocessing.copy( )
 								result = scaler.fit_transform(
 									df_processed[ scale_cols ].to_numpy( ) )
 								df_processed[ scale_cols ] = result
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, False )
 								st.success( 'Min-Max Scaler applied.' )
 					
 					# Reset Button
@@ -11307,15 +11369,15 @@ elif mode == 'Regression Models':
 						if st.button( label='Reset', icon='🔄',
 								key='regression_minmax_scaler_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ]=None
-							df_processed = None
+							reset_regression_stage( False )
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Robust Scaler', expanded=False ):
 					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
 						help=cfg.ROBUST_SCALER )
 					
-					scale_cols = st.multiselect( 'Columns', options=df_working.columns,
+					scale_cols = st.multiselect( 'Columns', options=df_preprocessing.columns,
 						key='regression_robust_scaler_cols' )
 					
 					# Apply Button
@@ -11325,13 +11387,13 @@ elif mode == 'Regression Models':
 								use_container_width=True ):
 							if scale_cols:
 								scaler = RobustScaler( )
-								df_processed = df_working.copy( )
+								df_processed = df_preprocessing.copy( )
 								result = scaler.fit_transform(
 									df_processed[ scale_cols ].to_numpy( ) )
 								
 								df_processed[ scale_cols ] = result
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, False )
 								st.success( 'Robust Scaler applied.' )
 					
 					# Reset Button
@@ -11339,14 +11401,14 @@ elif mode == 'Regression Models':
 						if st.button( label='Reset', icon='🔁',
 								key='regression_robust_scaler_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ]=None
-							df_processed = None
+							reset_regression_stage( False )
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Normal Scaler', expanded=False ):
 					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
 						help=cfg.NORMAL_SCALER )
-					scale_cols = st.multiselect( 'Columns', options=df_working.columns,
+					scale_cols = st.multiselect( 'Columns', options=df_preprocessing.columns,
 						key='regression_normal_scaler_cols' )
 					
 					norm = st.selectbox( 'Norm', options=[ 'l1', 'l2', 'max' ], index=1,
@@ -11359,13 +11421,13 @@ elif mode == 'Regression Models':
 								key='regression_normal_scaler_apply', use_container_width=True ):
 							if scale_cols:
 								scaler = NormalScaler( norm=norm )
-								df_processed = df_working.copy( )
+								df_processed = df_preprocessing.copy( )
 								result = scaler.fit_transform(
 									df_processed[ scale_cols ].to_numpy( ) )
 								
-								df_processed[ columns ] = result
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+								df_processed[ scale_cols ] = result
+
+								commit_regression_stage( df_processed, False )
 								st.success( 'NormalScaler applied.' )
 					
 					# Reset Button
@@ -11373,8 +11435,8 @@ elif mode == 'Regression Models':
 						if st.button( label='Reset', icon='🔁',
 								key='regression_normal_scaler_reset',
 								use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( False )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 				
@@ -11382,7 +11444,7 @@ elif mode == 'Regression Models':
 					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
 						help=cfg.MAXABS_SCALER )
 					
-					scale_cols = st.multiselect( 'Columns', options=df_working.columns,
+					scale_cols = st.multiselect( 'Columns', options=df_preprocessing.columns,
 						key='regression_maxabs_scaler_cols' )
 					
 					# Apply Button
@@ -11392,12 +11454,12 @@ elif mode == 'Regression Models':
 								key='regression_maxabs_scaler_apply', use_container_width=True ):
 							if scale_cols:
 								scaler = MaxAbsScaler( )
-								df_processed = df_working.copy( )
+								df_processed = df_preprocessing.copy( )
 								result = scaler.fit_transform(
 									df_processed[ scale_cols ].to_numpy( ) )
-								df_processed[ columns ] = result
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+								df_processed[ scale_cols ] = result
+
+								commit_regression_stage( df_processed, False )
 								st.success( 'MaxAbsScaler applied.' )
 					
 					# Reset Button
@@ -11405,8 +11467,8 @@ elif mode == 'Regression Models':
 						if st.button( label='Reset', icon='🔁',
 								key='regression_maxabs_scaler_reset',
 								use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( False )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 			
@@ -11415,7 +11477,7 @@ elif mode == 'Regression Models':
 					st.caption( 'Imputer Description', width='stretch', text_alignment='left',
 						help=cfg.MEAN_IMPUTER )
 					
-					impute_cols = st.multiselect( 'Columns', options=df_working.columns,
+					impute_cols = st.multiselect( 'Columns', options=df_preprocessing.columns,
 						key='regression_mean_imputer_cols' )
 					
 					add_indicator = st.checkbox( 'Add Indicator Columns', value=False,
@@ -11431,15 +11493,15 @@ elif mode == 'Regression Models':
 								imputer = MeanImputer( strategy='mean',
 									add_indicator=add_indicator )
 								
-								df_processed = df_working.copy( )
+								df_processed = df_preprocessing.copy( )
 								result = imputer.fit_transform(
 									df_processed[ impute_cols ].to_numpy( ) )
 								
 								df_processed = replace_columns( df_processed, impute_cols, result,
 									'mean_imputer' )
 								
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, False )
 								st.success( 'MeanImputer applied.' )
 					
 					# Reset Button
@@ -11447,8 +11509,8 @@ elif mode == 'Regression Models':
 						if st.button( label='Reset', icon='🔁',
 								key='regression_mean_imputer_reset',
 								use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( False )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 				
@@ -11456,7 +11518,7 @@ elif mode == 'Regression Models':
 					st.caption( 'Imputer Description', width='stretch', text_alignment='left',
 						help=cfg.NEAREST_NEIGHBOR_IMPUTER )
 					
-					impute_cols = st.multiselect( 'Columns', options=df_working.columns,
+					impute_cols = st.multiselect( 'Columns', options=df_preprocessing.columns,
 						key='regression_nearest_imputer_cols' )
 					
 					neighbors = st.number_input( 'Neighbors', min_value=1, value=5, step=1,
@@ -11469,23 +11531,23 @@ elif mode == 'Regression Models':
 								key='regression_nearest_imputer_apply', use_container_width=True ):
 							if impute_cols:
 								imputer = NearestImputer( neighbors=int( neighbors ) )
-								df_processed = df_working.copy( )
+								df_processed = df_preprocessing.copy( )
 								result = imputer.fit_transform(
 									df_processed[ impute_cols ].to_numpy( ) )
 								
 								df_processed = replace_columns( df_processed, impute_cols, result,
 									'nearest_imputer' )
 								
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, False )
 								st.success( 'Nearest Imputer applied.' )
 					
 					# Reset Button
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='regression_nearest_imputer_reset', use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( False )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 				
@@ -11493,7 +11555,7 @@ elif mode == 'Regression Models':
 					st.caption( 'Imputer Description', width='stretch', text_alignment='left',
 						help=cfg.ITERATIVE_IMPUTER )
 					
-					impute_cols = st.multiselect( 'Columns', options=df_working.columns,
+					impute_cols = st.multiselect( 'Columns', options=df_preprocessing.columns,
 						key='regression_iterative_imputer_cols' )
 					
 					max_iter = st.number_input( 'Max Iterations', min_value=1, value=10, step=1,
@@ -11517,8 +11579,8 @@ elif mode == 'Regression Models':
 								df_processed = replace_columns( df_processed, impute_cols, result,
 									'iterative_imputer' )
 								
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, False )
 								st.success( 'Iterative Imputer applied.' )
 					
 					# Reset Button
@@ -11526,8 +11588,8 @@ elif mode == 'Regression Models':
 						if st.button( label='Reset', icon='🔁',
 								key='regression_iterative_imputer_reset',
 								use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( False )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 				
@@ -11535,7 +11597,7 @@ elif mode == 'Regression Models':
 					st.caption( 'Imputer Description', width='stretch', text_alignment='left',
 						help=cfg.SIMPLE_IMPUTER )
 					
-					impute_cols = st.multiselect( 'Columns', options=df_working.columns,
+					impute_cols = st.multiselect( 'Columns', options=df_preprocessing.columns,
 						key='regression_simple_imputer_cols' )
 					
 					strategy = st.selectbox( 'Strategy',
@@ -11576,16 +11638,16 @@ elif mode == 'Regression Models':
 								df_processed = replace_columns( df_processed, impute_cols, result,
 									'simple_imputer' )
 								
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, False )
 								st.success( 'Simple Imputer Applied' )
 					
 					# Reset Button
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='regression_simple_imputer_reset', use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( False )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 			
@@ -11594,7 +11656,7 @@ elif mode == 'Regression Models':
 					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
 						help=cfg.ONEHOT_ENCODER )
 					
-					encode_cols = st.multiselect( 'Columns', options=df_working.columns,
+					encode_cols = st.multiselect( 'Columns', options=df_preprocessing.columns,
 						key='regression_onehot_cols' )
 					
 					sparse = st.checkbox( 'Sparse Output', value=False,
@@ -11616,16 +11678,16 @@ elif mode == 'Regression Models':
 								df_processed = replace_columns( df_processed, encode_cols, result,
 									'onehot' )
 								
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, False )
 								st.success( 'One-Hot Encoder applied.' )
 					
 					# Reset Button
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='regression_onehot_reset',
 								use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( False )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 				
@@ -11633,7 +11695,7 @@ elif mode == 'Regression Models':
 					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
 						help=cfg.ORDINAL_ENCODER )
 					
-					encode_cols = st.multiselect( 'Columns', options=df_working.columns,
+					encode_cols = st.multiselect( 'Columns', options=df_preprocessing.columns,
 						key='regression_ordinal_cols' )
 					
 					# Apply Button
@@ -11646,25 +11708,25 @@ elif mode == 'Regression Models':
 								result = encoder.fit_transform(
 									df_processed[ encode_cols ].astype( str ).to_numpy( ) )
 								df_processed[ encode_cols ] = result
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, False )
 								st.success( 'Ordinal Encoder Applied.' )
 					
 					# Reset Button
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='regression_ordinal_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_regression_stage( False )
+
+
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Label Encoder', expanded=False ):
 					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
 						help=cfg.LABEL_ENCODER )
 					
-					target_col = st.selectbox( 'Column', options=df_working.columns,
+					target_col = st.selectbox( 'Column', options=df_preprocessing.columns,
 						key='regression_label_encoder_col' )
 					
 					# Apply Button
@@ -11678,8 +11740,8 @@ elif mode == 'Regression Models':
 									df_processed[ target_col ].astype( str ).to_numpy( ) )
 								
 								df_processed[ target_col ] = result
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, False )
 								st.success( 'Label Encoder Applied.' )
 					
 					# Reset Button
@@ -11687,22 +11749,22 @@ elif mode == 'Regression Models':
 						if st.button( label='Reset', icon='🔁',
 								key='regression_label_encoder_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_regression_stage( False )
+
+
+
 							st.success( 'Reset to Working.' )
 					
-					st.session_state[ 'df_processed' ] = df_processed
+					reset_regression_stage( False )
 				
 				with st.expander( 'Target Encoder', expanded=False ):
 					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
 						help=cfg.TARGET_ENCODER )
 					
 					encode_cols = st.multiselect( 'Categorical Feature Columns',
-						options=df_working.columns, key='regression_target_encoder_cols' )
+						options=df_preprocessing.columns, key='regression_target_encoder_cols' )
 					
-					target_col = st.selectbox( 'Target Column', options=df_working.columns,
+					target_col = st.selectbox( 'Target Column', options=df_preprocessing.columns,
 						key='regression_target_encoder_target_col' )
 					
 					# Apply Button
@@ -11711,7 +11773,7 @@ elif mode == 'Regression Models':
 						if st.button( label='Apply', icon='✔️',
 								key='regression_target_encoder_apply', use_container_width=True ):
 							if encode_cols and target_col:
-								df_processed = df_working.copy( )
+								df_processed = df_preprocessing.copy( )
 								encoder = TargetEncoder( )
 								X_enc = df_processed[ encode_cols ].astype( str ).to_numpy( )
 								y_enc = df_processed[ target_col ].to_numpy( )
@@ -11720,16 +11782,16 @@ elif mode == 'Regression Models':
 								df_processed = replace_columns( df_processed, encode_cols, result,
 									'target_encoder' )
 								
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, False )
 								st.success( 'Target Encoder Applied.' )
 					
 					# Reset Button
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='regression_target_encoder_reset', use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( False )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 				
@@ -11737,7 +11799,7 @@ elif mode == 'Regression Models':
 					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
 						help=cfg.POLYNOMIAL_FEATURES )
 					
-					poly_cols = st.multiselect( 'Columns', options=df_working.columns,
+					poly_cols = st.multiselect( 'Columns', options=df_preprocessing.columns,
 						key='regression_polynomial_cols' )
 					
 					degree = st.slider( 'Degree', min_value=2, max_value=4, value=2,
@@ -11752,7 +11814,7 @@ elif mode == 'Regression Models':
 						if st.button( label='Apply', icon='✔️', key='regression_polynomial_apply',
 								use_container_width=True ):
 							if poly_cols:
-								df_processed = df_working.copy( )
+								df_processed = df_preprocessing.copy( )
 								encoder = PolynomialFeatures( degree=int( degree ),
 									interaction=bool( interaction ) )
 								
@@ -11762,16 +11824,16 @@ elif mode == 'Regression Models':
 								df_processed = replace_columns( df_processed, poly_cols, result,
 									'polynomial' )
 								
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, False )
 								st.success( 'PolynomialFeatures applied.' )
 					
 					# Reset Button
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='regression_polynomial_reset',
 								use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( False )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 		
@@ -11782,7 +11844,7 @@ elif mode == 'Regression Models':
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.BINARIZER )
 					
-					transform_cols = st.multiselect( 'Columns', options=df_working.columns,
+					transform_cols = st.multiselect( 'Columns', options=df_preprocessing.columns,
 						key='regression_binarizer_cols' )
 					
 					threshold = st.number_input( 'Threshold', value=0.0, step=0.1,
@@ -11796,7 +11858,7 @@ elif mode == 'Regression Models':
 						if st.button( 'Apply Binarizer', key='regression_binarizer_apply',
 								use_container_width=True ):
 							if transform_cols:
-								df_processed = df_working.copy( )
+								df_processed = df_preprocessing.copy( )
 								transformer = Binarizer( threshold=float( threshold ),
 									copy=bool( copy ) )
 								
@@ -11804,16 +11866,16 @@ elif mode == 'Regression Models':
 									df_processed[ transform_cols ].to_numpy( ) )
 								
 								df_processed[ transform_cols ] = result
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, False )
 								st.success( 'Binarizer applied.' )
 					
 					# Reset Button
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='regression_binarizer_reset',
 								use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( False )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 				
@@ -11821,7 +11883,7 @@ elif mode == 'Regression Models':
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.LABEL_BINARIZER )
 					
-					target_col = st.selectbox( 'Column', options=df_working.columns,
+					target_col = st.selectbox( 'Column', options=df_preprocessing.columns,
 						key='regression_label_binarizer_col' )
 					
 					pos_label = st.number_input( 'Positive Label', value=1, step=1,
@@ -11839,7 +11901,7 @@ elif mode == 'Regression Models':
 						if st.button( 'Apply LabelBinarizer', key='regression_lblbinarizer_apply',
 								use_container_width=True ):
 							if target_col:
-								df_processed = df_working.copy( )
+								df_processed = df_preprocessing.copy( )
 								transformer = LabelBinarizer( pos_label=int( pos_label ),
 									neg_label=int( neg_label ),
 									sparse_output=bool( sparse_output ) )
@@ -11850,8 +11912,8 @@ elif mode == 'Regression Models':
 								df_processed = replace_columns( df_processed, [ target_col ],
 									result, 'label_binarizer' )
 								
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, False )
 								st.success( 'Label Binarizer Applied.' )
 					
 					# Reset Button
@@ -11859,8 +11921,8 @@ elif mode == 'Regression Models':
 						if st.button( label='Reset', icon='🔁',
 								key='regression_lblbinarizer_reset',
 								use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( False )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 				
@@ -11868,7 +11930,7 @@ elif mode == 'Regression Models':
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.MULTILABEL_BINARIZER )
 					
-					target_col = st.selectbox( 'Column', options=df_working.columns,
+					target_col = st.selectbox( 'Column', options=df_preprocessing.columns,
 						key='regression_multilabel_binarizer_col' )
 					
 					delimiter = st.text_input( 'Delimiter', value=',',
@@ -11884,7 +11946,7 @@ elif mode == 'Regression Models':
 								key='regression_multilabel_binarizer_apply',
 								use_container_width=True ):
 							if target_col:
-								df_processed = df_working.copy( )
+								df_processed = df_preprocessing.copy( )
 								y_multi = parse_multilabel_series( df_processed[ target_col ],
 									delimiter=delimiter )
 								
@@ -11895,8 +11957,8 @@ elif mode == 'Regression Models':
 								df_processed = replace_columns( df_processed, [ target_col ],
 									result, 'multilabel_binarizer' )
 								
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, False )
 								st.success( 'Multi-Label Binarizer Applied.' )
 					
 					# Reset Button
@@ -11904,8 +11966,8 @@ elif mode == 'Regression Models':
 						if st.button( label='Reset', icon='🔁',
 								key='regression_multilabel_binarizer_reset',
 								use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( False )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 				
@@ -11914,7 +11976,7 @@ elif mode == 'Regression Models':
 						help=cfg.TDIDF_TRANSFORMER )
 					
 					text_count_cols = st.multiselect( 'Count Matrix Columns',
-						options=df_working.columns, key='regression_tfidf_transformer_cols' )
+						options=df_preprocessing.columns, key='regression_tfidf_transformer_cols' )
 					
 					norm = st.selectbox( 'Norm', options=[ 'l1', 'l2', None ], index=1,
 						key='regression_tfidf_transformer_norm' )
@@ -11935,7 +11997,7 @@ elif mode == 'Regression Models':
 								key='regression_tfidf_transformer_apply',
 								use_container_width=True ):
 							if text_count_cols:
-								df_processed = df_working.copy( )
+								df_processed = df_preprocessing.copy( )
 								transformer = TfidfTransformer( norm=norm, use_idf=bool( use_idf ),
 									smooth_idf=bool( smooth_idf ),
 									sublinear_tf=bool( sublinear_tf ) )
@@ -11947,8 +12009,8 @@ elif mode == 'Regression Models':
 								df_processed = replace_columns( df_processed, text_count_cols,
 									result, 'tfidf_transformer' )
 								
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, False )
 								st.success( 'TFIDF Transformer Applied.' )
 					
 					# Reset Button
@@ -11956,8 +12018,8 @@ elif mode == 'Regression Models':
 						if st.button( label='Reset', icon='🔁',
 								key='regression_tfidf_transformer_reset',
 								use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( False )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 				
@@ -11966,11 +12028,11 @@ elif mode == 'Regression Models':
 						help=cfg.COLUMN_TRANSFORMER )
 					
 					numeric_columns = st.multiselect( 'Numeric Columns',
-						options=df_working.columns,
+						options=df_preprocessing.columns,
 						key='regression_column_transformer_numeric_columns' )
 					
 					categorical_columns = st.multiselect( 'Categorical Columns',
-						options=df_working.columns,
+						options=df_preprocessing.columns,
 						key='regression_column_transformer_categorical_columns' )
 					
 					numeric_transform = st.selectbox( 'Numeric Transformer',
@@ -11994,7 +12056,7 @@ elif mode == 'Regression Models':
 						if st.button( 'Apply Column Transformer',
 								key='regression_column_transformer_apply',
 								use_container_width=True ):
-							df_processed = df_working.copy( )
+							df_processed = df_preprocessing.copy( )
 							transformers = [ ]
 							
 							if numeric_columns and numeric_transform != 'None':
@@ -12032,8 +12094,8 @@ elif mode == 'Regression Models':
 									index=df_processed.index, prefix='column_transformer',
 									columns=None )
 								
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, False )
 								st.success( 'ColumnTransformer applied.' )
 					
 					# Reset Button
@@ -12041,15 +12103,24 @@ elif mode == 'Regression Models':
 						if st.button( label='Reset', icon='🔁',
 								key='regression_column_transformer_reset',
 								use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( False )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 			
-		processed_data_container = st.container( )
+		processed_stage = st.session_state.get( 'regression_pipeline_processed' )
+		if processed_stage is not None:
+			blue_divider( )
+			st.markdown( '##### Processed Data' )
+			render_data_editor( processed_stage[ 0 ], key='regression_processed_data', disabled=True )
+		engineered_stage = st.session_state.get( 'regression_pipeline_engineered' )
+		engineering_base = engineered_stage if engineered_stage is not None else processed_stage
+		df_engineering = engineering_base[ 0 ].copy( ) if engineering_base is not None else df_working.copy( )
+		df_processed = df_engineering.copy( )
+
 
 		blue_divider( )
-		st.markdown( '##### Dimensionality Reduction' )
+		st.markdown( '##### Feature Engineering & Selection' )
 		reduce_c1, reduce_c2 = st.columns( [ 0.50, 0.50 ], border=True )
 		with reduce_c1:
 			with st.expander( label='Feature Extration', icon='⛏️', key='regression_extractors' ):
@@ -12057,7 +12128,7 @@ elif mode == 'Regression Models':
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.TDIDF_VECTORIZER )
 					
-					text_cols = st.multiselect( 'Text Columns', options=df_working.columns,
+					text_cols = st.multiselect( 'Text Columns', options=df_engineering.columns,
 						key='regression_tfidf_vectorizer_cols' )
 					
 					ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
@@ -12076,7 +12147,7 @@ elif mode == 'Regression Models':
 								key='regression_tfidf_vectorizer_apply',
 								use_container_width=True ):
 							if text_cols:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								transformer = TfidfVectorizer( ngram_range=(1, int( ngram_max )),
 									max_features=None if int( max_features ) == 0 else int(
 										max_features ), use_idf=bool( use_idf ) )
@@ -12084,8 +12155,8 @@ elif mode == 'Regression Models':
 								df_processed = apply_text_vectorizer( df_processed, text_cols,
 									transformer, 'tfidf_vectorizer' )
 								
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, True )
 								st.success( 'TFIDF Vectorizer Applied.' )
 					
 					# Reset Button
@@ -12093,8 +12164,8 @@ elif mode == 'Regression Models':
 						if st.button( label='Reset', icon='🔁',
 								key='regression_tfidf_vectorizer_reset',
 								use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( True )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 				
@@ -12102,7 +12173,7 @@ elif mode == 'Regression Models':
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.COUNT_VECTORIZER )
 					
-					text_cols = st.multiselect( 'Text Columns', options=df_working.columns,
+					text_cols = st.multiselect( 'Text Columns', options=df_engineering.columns,
 						key='regression_count_vectorizer_cols' )
 					
 					ngram_max = st.slider( 'Max N-Gram', min_value=1, max_value=3, value=1,
@@ -12121,7 +12192,7 @@ elif mode == 'Regression Models':
 								key='regression_count_vectorizer_apply',
 								use_container_width=True ):
 							if text_cols:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								transformer = CountVectorizer( ngram_range=(1, int( ngram_max )),
 									max_features=None if int( max_features ) == 0 else int(
 										max_features ), binary=bool( binary ) )
@@ -12129,8 +12200,8 @@ elif mode == 'Regression Models':
 								df_processed = apply_text_vectorizer( df_processed, text_cols,
 									transformer, 'count_vectorizer' )
 								
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, True )
 								st.success( 'Count Vectorizer Applied.' )
 					
 					# Reset Button
@@ -12138,8 +12209,8 @@ elif mode == 'Regression Models':
 						if st.button( label='Reset', icon='🔁',
 								key='regression_count_vectorizer_reset',
 								use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( True )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 				
@@ -12147,7 +12218,7 @@ elif mode == 'Regression Models':
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.HASH_VECTORIZER )
 					
-					text_cols = st.multiselect( 'Text Columns', options=df_working.columns,
+					text_cols = st.multiselect( 'Text Columns', options=df_engineering.columns,
 						key='regression_hash_vectorizer_cols' )
 					
 					n_features = st.number_input( 'Number of Features', min_value=8, value=1024,
@@ -12168,23 +12239,23 @@ elif mode == 'Regression Models':
 						if st.button( label='Apply', icon='✔️',
 								key='regression_hash_vectorizer_apply', use_container_width=True ):
 							if text_cols:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								transformer = HashVectorizer( num=int( n_features ),
 									ngram_range=(1, int( ngram_max )), binary=bool( binary ),
 									alternate_sign=bool( alternate_sign ) )
 								df_processed = apply_text_vectorizer( df_processed, text_cols,
 									transformer, 'hash_vectorizer' )
 								
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, True )
 								st.success( 'HashVectorizer Applied.' )
 					
 					# Reset Button
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='regression_hash_vectorizer_reset', use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( True )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 				
@@ -12192,7 +12263,7 @@ elif mode == 'Regression Models':
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.DICT_VECTORIZER )
 					
-					dict_cols = st.multiselect( 'Columns', options=df_working.columns,
+					dict_cols = st.multiselect( 'Columns', options=df_engineering.columns,
 						key='regression_dict_vectorizer_cols' )
 					
 					separator = st.text_input( 'Separator', value='=',
@@ -12210,7 +12281,7 @@ elif mode == 'Regression Models':
 						if st.button( label='Apply', icon='✔️',
 								key='regression_dict_vectorizer_apply', use_container_width=True ):
 							if dict_cols:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								transformer = DictVectorizer( dtype=np.float64,
 									separator=separator,
 									sparse=bool( sparse ), sort=bool( sort ) )
@@ -12218,16 +12289,16 @@ elif mode == 'Regression Models':
 								df_processed = apply_dict_transform( df_processed, dict_cols,
 									transformer, 'dict_vectorizer' )
 								
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, True )
 								st.success( 'DictVectorizer applied.' )
 					
 					# Reset Button
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='regression_dict_vectorizer_reset', use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( True )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 				
@@ -12235,7 +12306,7 @@ elif mode == 'Regression Models':
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.FEATURE_HASHER )
 					
-					hash_cols = st.multiselect( 'Columns', options=df_working.columns,
+					hash_cols = st.multiselect( 'Columns', options=df_engineering.columns,
 						key='regression_feature_hasher_cols' )
 					
 					n_features = st.number_input( 'Number of Features', min_value=8, value=1024,
@@ -12250,7 +12321,7 @@ elif mode == 'Regression Models':
 						if st.button( label='Apply', icon='✔️',
 								key='regression_feature_hasher_apply', use_container_width=True ):
 							if hash_cols:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								transformer = FeatureHasher( n_features=int( n_features ),
 									input_type='dict', dtype=np.float64,
 									alternate_sign=bool( alternate_sign ) )
@@ -12258,16 +12329,16 @@ elif mode == 'Regression Models':
 								df_processed = apply_dict_transform( df_processed, hash_cols,
 									transformer, 'feature_hasher' )
 								
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, True )
 								st.success( 'FeatureHasher applied.' )
 					
 					# Reset Button
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='regression_feature_hasher_reset', use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( True )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 			
@@ -12278,7 +12349,7 @@ elif mode == 'Regression Models':
 					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
 						help=cfg.VARIANCE_THRESHOLD )
 					
-					select_cols = st.multiselect( 'Columns', options=df_working.columns,
+					select_cols = st.multiselect( 'Columns', options=df_engineering.columns,
 						key='regression_variance_threshold_cols' )
 					
 					threshold = st.number_input( 'Threshold', min_value=0.0, value=0.0, step=0.01,
@@ -12291,7 +12362,7 @@ elif mode == 'Regression Models':
 								key='regression_variance_threshold_apply',
 								use_container_width=True ):
 							if select_cols:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								selector = VarianceThreshold( thresh=float( threshold ) )
 								result = selector.fit_transform(
 									df_processed[ select_cols ].to_numpy( ) )
@@ -12299,8 +12370,8 @@ elif mode == 'Regression Models':
 								df_processed = replace_columns( df_processed, select_cols, result,
 									'variance_threshold' )
 								
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, True )
 								st.success( 'VarianceThreshold applied.' )
 					
 					# Reset Button
@@ -12308,8 +12379,8 @@ elif mode == 'Regression Models':
 						if st.button( label='Reset', icon='🔁',
 								key='regression_variance_threshold_reset',
 								use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( True )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 				
@@ -12317,10 +12388,10 @@ elif mode == 'Regression Models':
 					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
 						help=cfg.CCA )
 					
-					X_cols = st.multiselect( 'Predictor Columns', options=df_working.columns,
+					X_cols = st.multiselect( 'Predictor Columns', options=df_engineering.columns,
 						key='regression_cca_x_cols' )
 					
-					y_cols = st.multiselect( 'Target Columns', options=df_working.columns,
+					y_cols = st.multiselect( 'Target Columns', options=df_engineering.columns,
 						key='regression_cca_y_cols' )
 					
 					n_components = st.number_input( 'Components', min_value=1, value=2, step=1,
@@ -12337,7 +12408,7 @@ elif mode == 'Regression Models':
 						if st.button( label='Apply', icon='✔️', key='regression_cca_apply',
 								use_container_width=True ):
 							if X_cols and y_cols:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								if set( X_cols ).intersection( y_cols ):
 									st.warning( 'CCA predictor and target columns must be disjoint.' )
 									st.stop( )
@@ -12352,16 +12423,16 @@ elif mode == 'Regression Models':
 									df_processed[ y_cols ].to_numpy( ) )
 								
 								df_processed = commit_cca_columns( df_processed, X_cols, y_cols, result )
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, True )
 								st.success( 'CCA Applied.' )
 					
 					# Reset Button
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='regression_cca_reset',
 								use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( True )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 				
@@ -12369,7 +12440,7 @@ elif mode == 'Regression Models':
 					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
 						help=cfg.PCA )
 					
-					select_cols = st.multiselect( 'Columns', options=df_working.columns,
+					select_cols = st.multiselect( 'Columns', options=df_engineering.columns,
 						key='regression_pca_cols' )
 					
 					n_components = st.number_input( 'Components', min_value=1, value=2, step=1,
@@ -12385,7 +12456,7 @@ elif mode == 'Regression Models':
 						if st.button( label='Apply', icon='✔️', key='regression_pca_apply',
 								use_container_width=True ):
 							if select_cols:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								selector = PCA( num=int( n_components ), solver=solver )
 								
 								result = selector.fit_transform(
@@ -12393,16 +12464,16 @@ elif mode == 'Regression Models':
 								
 								df_processed = replace_columns( df_processed, select_cols, result,
 									'pca' )
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, True )
 								st.success( 'PCA applied.' )
 					
 					# Reset Button
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='regression_pca_reset',
 								use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( True )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 				
@@ -12410,10 +12481,10 @@ elif mode == 'Regression Models':
 					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
 						help=cfg.SELECT_BEST )
 					
-					X_cols = st.multiselect( 'Feature Columns', options=df_working.columns,
+					X_cols = st.multiselect( 'Feature Columns', options=df_engineering.columns,
 						key='regression_selectbest_x_cols' )
 					
-					target_col = st.selectbox( 'Target Column', options=df_working.columns,
+					target_col = st.selectbox( 'Target Column', options=df_engineering.columns,
 						key='regression_selectbest_target_col' )
 					
 					score_name = st.selectbox( 'Score Function',
@@ -12429,7 +12500,7 @@ elif mode == 'Regression Models':
 						if st.button( label='Apply', icon='✔️', key='regression_selectbest_apply',
 								use_container_width=True ):
 							if X_cols and target_col:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								selector = SelectBest(
 									score_func=score_function_from_name( score_name ),
 									num=int( k_best ) )
@@ -12441,16 +12512,16 @@ elif mode == 'Regression Models':
 								result = selector.fit_transform( X_input, y_input )
 								df_processed = replace_columns( df_processed, X_cols, result,
 									'select_best' )
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, True )
 								st.success( 'Select Best Applied.' )
 					
 					# Reset Button
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='regression_selectbest_reset',
 								use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( True )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 				
@@ -12458,10 +12529,10 @@ elif mode == 'Regression Models':
 					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
 						help=cfg.SELECT_PERCENT )
 					
-					X_cols = st.multiselect( 'Feature Columns', options=df_working.columns,
+					X_cols = st.multiselect( 'Feature Columns', options=df_engineering.columns,
 						key='regression_selectpercent_x_cols' )
 					
-					target_col = st.selectbox( 'Target Column', options=df_working.columns,
+					target_col = st.selectbox( 'Target Column', options=df_engineering.columns,
 						key='regression_selectpercent_target_col' )
 					
 					score_name = st.selectbox( 'Score Function',
@@ -12477,7 +12548,7 @@ elif mode == 'Regression Models':
 						if st.button( 'Apply SelectPercent', key='regression_selectpercent_apply',
 								use_container_width=True ):
 							if X_cols and target_col:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								selector = SelectPercent(
 									score_func=score_function_from_name( score_name ),
 									pct=int( percentile ) )
@@ -12489,8 +12560,8 @@ elif mode == 'Regression Models':
 								result = selector.fit_transform( X_input, y_input )
 								df_processed = replace_columns( df_processed, X_cols, result,
 									'select_percent' )
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, True )
 								st.success( 'SelectPercent applied.' )
 					
 					# Reset Button
@@ -12498,8 +12569,8 @@ elif mode == 'Regression Models':
 						if st.button( label='Reset', icon='🔁',
 								key='regression_selectpercent_reset',
 								use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( True )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 				
@@ -12507,10 +12578,10 @@ elif mode == 'Regression Models':
 					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
 						help=cfg.SBS )
 					
-					X_cols = st.multiselect( 'Feature Columns', options=df_working.columns,
+					X_cols = st.multiselect( 'Feature Columns', options=df_engineering.columns,
 						key='regression_sbs_x_cols' )
 					
-					target_col = st.selectbox( 'Target Column', options=df_working.columns,
+					target_col = st.selectbox( 'Target Column', options=df_engineering.columns,
 						key='regression_sbs_target_col' )
 					
 					k_features = st.number_input( 'Features To Retain', min_value=1, value=1,
@@ -12528,7 +12599,7 @@ elif mode == 'Regression Models':
 						if st.button( label='Apply', icon='✔️', key='regression_sbs_apply',
 								use_container_width=True ):
 							if X_cols and target_col:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								selector = SBS( classifier=KNeighborsRegressor( ), scoring=r2_score, k_features=int( k_features ),
 									test_size=float( test_size ), random_state=int( random_state
 									) )
@@ -12541,16 +12612,16 @@ elif mode == 'Regression Models':
 								result = selector.transform( X_input )
 								df_processed = replace_columns( df_processed, X_cols, result,
 									'sbs' )
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, True )
 								st.success( 'SBS applied.' )
 					
 					# Reset Button
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='regression_sbs_reset',
 								use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( True )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 				
@@ -12558,10 +12629,10 @@ elif mode == 'Regression Models':
 					st.caption( 'Reducer Description', width='stretch', text_alignment='left',
 						help=cfg.RFE )
 					
-					X_cols = st.multiselect( 'Feature Columns', options=df_working.columns,
+					X_cols = st.multiselect( 'Feature Columns', options=df_engineering.columns,
 						key='regression_rfe_x_cols' )
 					
-					target_col = st.selectbox( 'Target Column', options=df_working.columns,
+					target_col = st.selectbox( 'Target Column', options=df_engineering.columns,
 						key='regression_rfe_target_col' )
 					
 					k_features = st.number_input( 'Features To Retain', min_value=1, value=1,
@@ -12576,7 +12647,7 @@ elif mode == 'Regression Models':
 						if st.button( label='Apply', icon='✔️', key='regression_rfe_apply',
 								use_container_width=True ):
 							if X_cols and target_col:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								selector = RFE( estimator=DecisionTreeRegressor( random_state=42 ), k_features=int( k_features ),
 									verbose=int( verbose ) )
 								X_input = df_processed[ X_cols ].apply( pd.to_numeric,
@@ -12587,40 +12658,47 @@ elif mode == 'Regression Models':
 								result = selector.transform( X_input )
 								df_processed = replace_columns( df_processed, X_cols, result,
 									'rfe' )
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_regression_stage( df_processed, True )
 								st.success( 'RFE applied.' )
 					
 					# Reset Button
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='regression_rfe_reset',
 								use_container_width=True ):
-							df_processed = None
-							st.session_state[ 'df_processed' ]=None
+
+							reset_regression_stage( True )
 							st.success( 'Reset Processed Data.' )
 							st.rerun( )
 		
 		with reduce_c2:
-			render_nonlinear_embeddings( 'regression', df_working,
-				st.session_state.get( 'df_processed' ), clear_regression_results )
+			render_nonlinear_embeddings( 'regression', df_working, df_engineering,
+				lambda: reset_regression_stage( True ),
+				lambda before, after, columns, preserve: commit_regression_stage( after, True ),
+				reset_processed=lambda: reset_regression_stage( True ) )
 
-		df_processed = st.session_state.get( 'df_processed', None )
-		if not has_loaded_dataset( df_processed ):
-			df_processed = df_working.copy( )
-			commit_frame( df_processed )
-		
-		with processed_data_container:
+		engineered_stage = st.session_state.get( 'regression_pipeline_engineered' )
+		processed_stage = st.session_state.get( 'regression_pipeline_processed' )
+		if engineered_stage is not None:
 			blue_divider( )
-			st.markdown( '##### Processed Data' )
-			st.caption(
-				f'Samples: {len( df_processed ):,} | Features: {len( df_processed.columns ):,}' )
-			render_data_editor( df_processed, key='regression_processed_data' )
-		
+			st.markdown( '##### Engineered Data' )
+			render_data_editor( engineered_stage[ 0 ], key='regression_feature_engineered_data', disabled=True )
+		active_stage = engineered_stage if engineered_stage is not None else processed_stage
+		if active_stage is None:
+			active_stage = st.session_state.get( 'regression_embedding_baseline' )
+		if active_stage is not None:
+			df_processed, stage_features, stage_targets = active_stage
+			st.session_state[ 'features' ] = stage_features.copy( )
+			st.session_state[ 'targets' ] = stage_targets.copy( )
+		else:
+			df_processed = df_working.copy( )
+		commit_frame( df_processed )
+
 		# ------------------------------------------------------------------
 		# MODEL TRAINING
 		# ------------------------------------------------------------------
 		blue_divider( )
-		st.markdown( '##### Model Training' )
+		st.markdown( '##### Training Data' )
 		active_features = list( st.session_state.get( 'df_features', pd.DataFrame( ) ).columns )
 		active_targets = list( st.session_state.get( 'df_targets', pd.DataFrame( ) ).columns )
 		st.session_state[ 'active_features' ] = active_features.copy( )
@@ -12750,6 +12828,9 @@ elif mode == 'Regression Models':
 		# ------------------------------------------------------------------
 		# REGRESSION MODELS
 		# ------------------------------------------------------------------
+		render_data_editor( df_model, key='regression_training_data', disabled=True )
+		blue_divider( )
+		st.markdown( '##### Model Training' )
 		with st.expander( 'Linear Models', expanded=False ):
 			
 			with st.expander( 'Ordinary Least Squares', expanded=False ):
@@ -16686,7 +16767,9 @@ elif mode == 'Clustering Models':
 					'cluster_plot_features', 'cluster_signature' ] ]
 			clear_keys( cluster_state_keys )
 			st.session_state[ 'df_working' ] = df_original.copy( )
-			st.session_state[ 'df_processed' ] = df_original.copy( )
+			st.session_state[ 'df_processed' ] = pd.DataFrame( )
+			st.session_state[ 'cluster_pipeline_processed' ] = None
+			st.session_state[ 'cluster_pipeline_engineered' ] = None
 			st.session_state[ 'features' ] = [ ]
 			st.session_state[ 'targets' ] = [ ]
 			st.session_state[ 'active_features' ] = [ ]
@@ -16705,9 +16788,7 @@ elif mode == 'Clustering Models':
 			df_working = df_original.copy( )
 			st.session_state[ 'df_working' ] = df_working.copy( )
 		
-		if df_processed is None or df_processed.empty:
-			df_processed = df_working.copy( )
-			st.session_state[ 'df_processed' ] = df_processed.copy( )
+		
 		
 		if df_cluster is None or df_cluster.empty:
 			df_cluster = df_original.copy( )
@@ -16716,7 +16797,7 @@ elif mode == 'Clustering Models':
 		# ======================================================================================
 		# Data Selection
 		# ======================================================================================
-		st.markdown( '##### Data Selection' )
+		st.markdown( '##### Data Shaping' )
 		st.caption( f'Inputs: {len( df_original ):,} | Features: {len( df_original.columns ):,}' )
 		col_c1, col_c2 = st.columns( [ 0.5, 0.5 ], border=True )
 		with col_c1:
@@ -16743,7 +16824,9 @@ elif mode == 'Clustering Models':
 				st.session_state[ 'cluster_embedding_baseline' ] = (
 					df_working.copy( ), features.copy( ), st.session_state[ 'targets' ].copy( ) )
 				st.session_state[ 'df_working' ] = df_working.copy( )
-				st.session_state[ 'df_processed' ] = df_processed.copy( )
+				st.session_state[ 'cluster_pipeline_processed' ] = None
+				st.session_state[ 'cluster_pipeline_engineered' ] = None
+				st.session_state[ 'df_processed' ] = pd.DataFrame( )
 				commit_frame( df_working )
 				st.success( 'Working Dataset Created!' )
 		
@@ -16756,7 +16839,9 @@ elif mode == 'Clustering Models':
 				st.session_state[ 'features' ] = [ ]
 				st.session_state[ 'targets' ] = [ ]
 				st.session_state[ 'df_working' ] = df_working.copy( )
-				st.session_state[ 'df_processed' ] = df_processed.copy( )
+				st.session_state[ 'cluster_pipeline_processed' ] = None
+				st.session_state[ 'cluster_pipeline_engineered' ] = None
+				st.session_state[ 'df_processed' ] = pd.DataFrame( )
 				commit_frame( df_working )
 				st.success( 'Reset to Original' )
 		
@@ -16772,11 +16857,66 @@ elif mode == 'Clustering Models':
 			st.warning( '⚠️ No complete rows remain after preprocessing and feature selection.' )
 			st.stop( )
 		
+		def commit_cluster_stage( df_frame: pd.DataFrame, engineered: bool ) -> None:
+			"""Commit a successful transformation and invalidate downstream model results.
+
+			Args:
+			    df_frame (pd.DataFrame): Completed transformation result.
+			    engineered (bool): Whether the operation belongs to feature engineering.
+			"""
+			throw_if( 'df_frame', df_frame )
+			base = st.session_state.get( 'cluster_pipeline_processed' )
+			if engineered:
+				prior = st.session_state.get( 'cluster_pipeline_engineered' )
+				if prior is not None:
+					base = prior
+			else:
+				st.session_state[ 'cluster_pipeline_engineered' ] = None
+			if base is None:
+				base = st.session_state.get( 'cluster_embedding_baseline' )
+			target_names = [ column for column in st.session_state.get( 'targets', [ ] )
+				if column in df_frame.columns ]
+			if base is not None:
+				previous_frame, previous_features, previous_targets = base
+				target_names = [ column for column in previous_targets if column in df_frame.columns ]
+				if any( column not in df_frame.columns for column in previous_targets ):
+					target_names = [ column for column in st.session_state.get( 'targets', [ ] )
+						if column in df_frame.columns ]
+			st.session_state[ 'targets' ] = target_names
+			st.session_state[ 'features' ] = [ column for column in df_frame.columns
+				if column not in target_names ]
+			stage_key = 'cluster_pipeline_engineered' if engineered else 'cluster_pipeline_processed'
+			st.session_state[ stage_key ] = (df_frame.copy( ),
+				st.session_state[ 'features' ].copy( ), target_names.copy( ))
+			st.session_state[ 'df_processed' ] = df_frame.copy( )
+			commit_frame( df_frame )
+			clear_clustering_results( )
+
+		def reset_cluster_stage( engineered: bool ) -> None:
+			"""Clear a transformation stage and restore its upstream data contract."""
+			st.session_state[ 'cluster_pipeline_engineered' ] = None
+			if not engineered:
+				st.session_state[ 'cluster_pipeline_processed' ] = None
+			base = st.session_state.get( 'cluster_pipeline_processed' )
+			if base is None:
+				base = st.session_state.get( 'cluster_embedding_baseline' )
+			if base is not None:
+				df_frame, feature_names, target_names = base
+				st.session_state[ 'features' ] = feature_names.copy( )
+				st.session_state[ 'targets' ] = target_names.copy( )
+				commit_frame( df_frame )
+			processed = st.session_state.get( 'cluster_pipeline_processed' )
+			st.session_state[ 'df_processed' ] = processed[ 0 ].copy( ) if processed is not None else pd.DataFrame( )
+			clear_clustering_results( )
+
+		processed_stage = st.session_state.get( 'cluster_pipeline_processed' )
+		df_preprocessing = processed_stage[ 0 ].copy( ) if processed_stage is not None else df_working.copy( )
+		df_processed = df_preprocessing.copy( )
 		# -----------------------------------------------------------------
 		# Data Processing
 		# -----------------------------------------------------------------
 		blue_divider( )
-		st.markdown( '##### Data Processing' )
+		st.markdown( '##### Data Preprocessing' )
 		
 		process_c1, process_c2 = st.columns( [ 0.50, 0.50 ], border=True )
 		with process_c1:
@@ -16785,7 +16925,7 @@ elif mode == 'Clustering Models':
 				with st.expander( 'Standard Scaler', expanded=False ):
 					st.caption( 'Description', width='stretch', text_alignment='left',
 						help=cfg.STANDARD_SCALER )
-					scale_cols = st.multiselect( 'Columns', options=targets,
+					scale_cols = st.multiselect( 'Columns', options=df_preprocessing.select_dtypes( include='number' ).columns,
 						key='cluster_standard_scaler_cols' )
 					
 					a1, a2 = st.columns( 2 )
@@ -16798,17 +16938,17 @@ elif mode == 'Clustering Models':
 								result = scaler.fit_transform(
 									df_processed[ scale_cols ].to_numpy( ) )
 								df_processed[ scale_cols ] = result
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, False )
 								st.success( 'Standard Scaler applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='cluster_standard_scaler_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( False )
+
+
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Min-Max Scaler', expanded=False ):
@@ -16826,16 +16966,16 @@ elif mode == 'Clustering Models':
 								result = scaler.fit_transform(
 									df_processed[ scale_cols ].to_numpy( ) )
 								df_processed[ scale_cols ] = result
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, False )
 								st.success( 'Min-Max Scaler applied.' )
 					
 					with a2:
 						if st.button( 'Reset', key='cluster_minmax_scaler_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( False )
+
+
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Robust Scaler', expanded=False ):
@@ -16853,16 +16993,16 @@ elif mode == 'Clustering Models':
 								result = scaler.fit_transform(
 									df_processed[ scale_cols ].to_numpy( ) )
 								df_processed[ scale_cols ] = result
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, False )
 								st.success( 'RobustScaler applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_robust_scaler_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( False )
+
+
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Normal Scaler', expanded=False ):
@@ -16884,16 +17024,16 @@ elif mode == 'Clustering Models':
 									df_processed[ scale_cols ].to_numpy( ) )
 								
 								df_processed[ scale_cols ] = result
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, False )
 								st.success( 'NormalScaler applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_normal_scaler_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( False )
+
+
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Max-Absolute Scaler', expanded=False ):
@@ -16911,16 +17051,16 @@ elif mode == 'Clustering Models':
 								result = scaler.fit_transform(
 									df_processed[ scale_cols ].to_numpy( ) )
 								df_processed[ scale_cols ] = result
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, False )
 								st.success( 'MaxAbsScaler applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_maxabs_scaler_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( False )
+
+
+
 							st.success( 'Reset to Working.' )
 			
 			with st.expander( label='Data Imputation', icon='🧹', key='cluster_imputers' ):
@@ -16946,16 +17086,16 @@ elif mode == 'Clustering Models':
 								df_processed = replace_columns( df_processed, impute_cols, result,
 									'mean_imputer' )
 								
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, False )
 								st.success( 'MeanImputer applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_mean_imputer_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( False )
+
+
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Nearest Neighbor Imputer', expanded=False ):
@@ -16979,17 +17119,17 @@ elif mode == 'Clustering Models':
 								df_processed = replace_columns( df_processed, impute_cols, result,
 									'nearest_imputer' )
 								
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, False )
 								st.success( 'Nearest Imputer applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='cluster_nearest_imputer_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( False )
+
+
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Iterative Imputer', expanded=False ):
@@ -17015,16 +17155,16 @@ elif mode == 'Clustering Models':
 									df_processed[ impute_cols ].to_numpy( ) )
 								df_processed = replace_columns( df_processed, impute_cols, result,
 									'iterative_imputer' )
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, False )
 								st.success( 'Iterative Imputer applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='cluster_iterative_imputer_reset', use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( False )
+
+
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Simple Imputer', expanded=False ):
@@ -17070,16 +17210,16 @@ elif mode == 'Clustering Models':
 								df_processed = replace_columns( df_processed, impute_cols, result,
 									'simple_imputer' )
 								
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, False )
 								st.success( 'Simple Imputer Applied' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_simple_imputer_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( False )
+
+
+
 							st.success( 'Reset to Working.' )
 		
 		with process_c2:
@@ -17108,16 +17248,16 @@ elif mode == 'Clustering Models':
 								
 								df_processed = replace_columns( df_processed, encode_cols, result,
 									'onehot' )
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, False )
 								st.success( 'OneHotEncoder applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_onehot_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( False )
+
+
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Ordinal Encoder', expanded=False ):
@@ -17135,16 +17275,16 @@ elif mode == 'Clustering Models':
 								result = encoder.fit_transform(
 									df_processed[ encode_cols ].astype( str ).to_numpy( ) )
 								df_processed[ encode_cols ] = result
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, False )
 								st.success( 'Ordinal Encoder Applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_ordinal_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( False )
+
+
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Label Encoder', expanded=False ):
@@ -17163,16 +17303,16 @@ elif mode == 'Clustering Models':
 									df_processed[ target_col ].astype( str ).to_numpy( ) )
 								
 								df_processed[ target_col ] = result
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, False )
 								st.success( 'Label Encoder Applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_label_encoder_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( False )
+
+
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Target Encoder', expanded=False ):
@@ -17189,7 +17329,7 @@ elif mode == 'Clustering Models':
 						if st.button( label='Apply', icon='✔️', key='cluster_target_encoder_apply',
 								use_container_width=True ):
 							if encode_cols and target_col:
-								df_processed = df_working.copy( )
+								df_processed = df_preprocessing.copy( )
 								encoder = TargetEncoder( )
 								X_enc = df_processed[ encode_cols ].astype( str ).to_numpy( )
 								y_enc = df_processed[ target_col ].to_numpy( )
@@ -17198,16 +17338,16 @@ elif mode == 'Clustering Models':
 								df_processed = replace_columns( df_processed, encode_cols, result,
 									'target_encoder' )
 								
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, False )
 								st.success( 'Target Encoder Applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_target_encoder_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( False )
+
+
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Polynomial Features', expanded=False ):
@@ -17227,7 +17367,7 @@ elif mode == 'Clustering Models':
 						if st.button( label='Apply', icon='✔️', key='cluster_polynomial_apply',
 								use_container_width=True ):
 							if poly_cols:
-								df_processed = df_working.copy( )
+								df_processed = df_preprocessing.copy( )
 								
 								encoder = PolynomialFeatures( degree=int( degree ),
 									interaction=bool( interaction ) )
@@ -17238,25 +17378,34 @@ elif mode == 'Clustering Models':
 								df_processed = replace_columns( df_processed, poly_cols, result,
 									'polynomial' )
 								
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, False )
 								st.success( 'PolynomialFeatures applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_polynomial_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( False )
+
+
+
 							st.success( 'Reset to Working.' )
 		
-		processed_data_container = st.container( )
+		processed_stage = st.session_state.get( 'cluster_pipeline_processed' )
+		if processed_stage is not None:
+			blue_divider( )
+			st.markdown( '##### Processed Data' )
+			render_data_editor( processed_stage[ 0 ], key='cluster_processed_data', disabled=True )
+		engineered_stage = st.session_state.get( 'cluster_pipeline_engineered' )
+		engineering_base = engineered_stage if engineered_stage is not None else processed_stage
+		df_engineering = engineering_base[ 0 ].copy( ) if engineering_base is not None else df_working.copy( )
+		df_processed = df_engineering.copy( )
+
 
 		# -----------------------------------------------------------------
 		# Feature Engineering
 		# -----------------------------------------------------------------
 		blue_divider( )
-		st.markdown( '##### Dimensionality Reduction' )
+		st.markdown( '##### Feature Engineering & Selection' )
 		
 		feature_c1, feature_c2 = st.columns( [ 0.50, 0.50 ], border=True )
 		with feature_c1:
@@ -17280,7 +17429,7 @@ elif mode == 'Clustering Models':
 						if st.button( label='Apply', icon='✔️',
 								key='cluster_tfidf_vectorizer_apply', use_container_width=True ):
 							if text_cols:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								transformer = TfidfVectorizer( ngram_range=(1, int( ngram_max )),
 									max_features=None if int( max_features ) == 0 else int(
 										max_features ), use_idf=bool( use_idf ) )
@@ -17288,17 +17437,17 @@ elif mode == 'Clustering Models':
 								df_processed = apply_text_vectorizer( df_processed, text_cols,
 									transformer, 'tfidf_vectorizer' )
 								
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, True )
 								st.success( 'TFIDF Vectorizer Applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='cluster_tfidf_vectorizer_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( True )
+
+
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Count Vectorizer', expanded=False ):
@@ -17319,7 +17468,7 @@ elif mode == 'Clustering Models':
 						if st.button( label='Apply', icon='✔️',
 								key='cluster_count_vectorizer_apply', use_container_width=True ):
 							if text_cols:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								transformer = CountVectorizer( ngram_range=(1, int( ngram_max )),
 									max_features=None if int( max_features ) == 0 else int(
 										max_features ), binary=bool( binary ) )
@@ -17327,17 +17476,17 @@ elif mode == 'Clustering Models':
 								df_processed = apply_text_vectorizer( df_processed, text_cols,
 									transformer, 'count_vectorizer' )
 								
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, True )
 								st.success( 'Count Vectorizer Applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='cluster_count_vectorizer_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( True )
+
+
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Hash Vectorizer', expanded=False ):
@@ -17362,23 +17511,23 @@ elif mode == 'Clustering Models':
 								key='cluster_hash_vectorizer_apply',
 								use_container_width=True ):
 							if text_cols:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								transformer = HashVectorizer( num=int( n_features ),
 									ngram_range=(1, int( ngram_max )), binary=bool( binary ),
 									alternate_sign=bool( alternate_sign ) )
 								df_processed = apply_text_vectorizer( df_processed, text_cols,
 									transformer, 'hash_vectorizer' )
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, True )
 								st.success( 'HashVectorizer Applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='cluster_hash_vectorizer_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( True )
+
+
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Dictionary Vectorizer', expanded=False ):
@@ -17400,7 +17549,7 @@ elif mode == 'Clustering Models':
 								key='cluster_dict_vectorizer_apply',
 								use_container_width=True ):
 							if dict_cols:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								transformer = DictVectorizer( dtype=np.float64,
 									separator=separator,
 									sparse=bool( sparse ), sort=bool( sort ) )
@@ -17408,17 +17557,17 @@ elif mode == 'Clustering Models':
 								df_processed = apply_dict_transform( df_processed, dict_cols,
 									transformer, 'dict_vectorizer' )
 								
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, True )
 								st.success( 'DictVectorizer applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='cluster_dict_vectorizer_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( True )
+
+
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Feature Hasher', expanded=False ):
@@ -17436,23 +17585,23 @@ elif mode == 'Clustering Models':
 						if st.button( label='Apply', icon='✔️', key='cluster_feature_hasher_apply',
 								use_container_width=True ):
 							if hash_cols:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								transformer = FeatureHasher( n_features=int( n_features ),
 									input_type='dict', dtype=np.float64,
 									alternate_sign=bool( alternate_sign ) )
 								
 								df_processed = apply_dict_transform( df_processed, hash_cols,
 									transformer, 'feature_hasher' )
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, True )
 								st.success( 'FeatureHasher applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_feature_hasher_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( True )
+
+
+
 							st.success( 'Reset to Working.' )
 			
 			with st.expander( label='Feature Selection', icon='🎚️',
@@ -17470,7 +17619,7 @@ elif mode == 'Clustering Models':
 						if st.button( label='Apply', icon='✔️',
 								key='cluster_variance_threshold_apply', use_container_width=True ):
 							if select_cols:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								selector = VarianceThreshold( thresh=float( threshold ) )
 								result = selector.fit_transform(
 									df_processed[ select_cols ].to_numpy( ) )
@@ -17478,16 +17627,16 @@ elif mode == 'Clustering Models':
 								df_processed = replace_columns( df_processed, select_cols, result,
 									'variance_threshold' )
 								
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, True )
 								st.success( 'VarianceThreshold applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁',
 								key='cluster_variance_threshold_reset', use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( True )
+
+
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Select-Best', expanded=False ):
@@ -17509,7 +17658,7 @@ elif mode == 'Clustering Models':
 						if st.button( label='Apply', icon='✔️', key='cluster_selectbest_apply',
 								use_container_width=True ):
 							if X_cols and target_col:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								selector = SelectBest(
 									score_func=score_function_from_name( score_name ),
 									num=int( k_best ) )
@@ -17521,16 +17670,16 @@ elif mode == 'Clustering Models':
 								result = selector.fit_transform( X_input, y_input )
 								df_processed = replace_columns( df_processed, X_cols, result,
 									'select_best' )
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, True )
 								st.success( 'Select Best Applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_selectbest_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( True )
+
+
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Select-Percent', expanded=False ):
@@ -17552,7 +17701,7 @@ elif mode == 'Clustering Models':
 						if st.button( 'Apply SelectPercent', key='cluster_selectpercent_apply',
 								use_container_width=True ):
 							if X_cols and target_col:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								selector = SelectPercent(
 									score_func=score_function_from_name( score_name ),
 									pct=int( percentile ) )
@@ -17564,16 +17713,16 @@ elif mode == 'Clustering Models':
 								result = selector.fit_transform( X_input, y_input )
 								df_processed = replace_columns( df_processed, X_cols, result,
 									'select_percent' )
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, True )
 								st.success( 'SelectPercent applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_selectpercent_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( True )
+
+
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Sequential Back Selection', expanded=False ):
@@ -17597,7 +17746,7 @@ elif mode == 'Clustering Models':
 						if st.button( label='Apply', icon='✔️', key='cluster_sbs_apply',
 								use_container_width=True ):
 							if X_cols and target_col:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								target_type = type_of_target( df_processed[ target_col ].to_numpy( ) )
 								if target_type not in { 'binary', 'multiclass', 'continuous' }:
 									st.warning( 'Select a binary, multiclass, or continuous target for SBS.' )
@@ -17615,16 +17764,16 @@ elif mode == 'Clustering Models':
 								result = selector.transform( X_input )
 								df_processed = replace_columns( df_processed, X_cols, result, 'sbs' )
 								
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, True )
 								st.success( 'SBS applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_sbs_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( True )
+
+
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Recursive Feature Elimination', expanded=False ):
@@ -17645,7 +17794,7 @@ elif mode == 'Clustering Models':
 						if st.button( label='Apply', icon='✔️', key='cluster_rfe_apply',
 								use_container_width=True ):
 							if X_cols and target_col:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								target_type = type_of_target( df_processed[ target_col ].to_numpy( ) )
 								if target_type not in { 'binary', 'multiclass', 'continuous' }:
 									st.warning( 'Select a binary, multiclass, or continuous target for RFE.' )
@@ -17661,16 +17810,16 @@ elif mode == 'Clustering Models':
 								result = selector.transform( X_input )
 								df_processed = replace_columns( df_processed, X_cols, result,
 									'rfe' )
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, True )
 								st.success( 'RFE applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_rfe_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( True )
+
+
+
 							st.success( 'Reset to Working.' )
 			
 		with feature_c2:
@@ -17698,7 +17847,7 @@ elif mode == 'Clustering Models':
 						if st.button( label='Apply', icon='✔️', key='cluster_cca_apply',
 								use_container_width=True ):
 							if X_cols and y_cols:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								if set( X_cols ).intersection( y_cols ):
 									st.warning( 'CCA predictor and target columns must be disjoint.' )
 									st.stop( )
@@ -17713,17 +17862,17 @@ elif mode == 'Clustering Models':
 									df_processed[ y_cols ].to_numpy( ) )
 								
 								df_processed = commit_cca_columns( df_processed, X_cols, y_cols, result )
-								st.session_state[ 'df_processed' ] = df_processed.copy( )
-								commit_frame( df_processed )
+
+								commit_cluster_stage( df_processed, True )
 								st.success( 'CCA Applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_cca_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( True )
+
+
+
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Principle Component Analysis', expanded=False ):
@@ -17742,7 +17891,7 @@ elif mode == 'Clustering Models':
 						if st.button( label='Apply', icon='✔️', key='cluster_pca_apply',
 								use_container_width=True ):
 							if select_cols:
-								df_processed = df_working.copy( )
+								df_processed = df_engineering.copy( )
 								selector = PCA( num=int( n_components ), solver=solver )
 								
 								result = selector.fit_transform(
@@ -17750,28 +17899,40 @@ elif mode == 'Clustering Models':
 								
 								df_processed = replace_columns( df_processed, select_cols, result,
 									'pca' )
-								commit_frame( df_processed )
+								commit_cluster_stage( df_processed, True )
 								st.success( 'PCA applied.' )
 					
 					with a2:
 						if st.button( label='Reset', icon='🔁', key='cluster_pca_reset',
 								use_container_width=True ):
-							st.session_state[ 'df_processed' ] = df_working.copy( )
-							df_processed = st.session_state.get( 'df_processed',
-								df_working.copy( ) )
-							commit_frame( df_processed )
+							reset_cluster_stage( True )
+
+
+
 							st.success( 'Reset to Working.' )
 				
-			render_nonlinear_embeddings( 'cluster', df_working, df_processed,
-				clear_clustering_results )
+			render_nonlinear_embeddings( 'cluster', df_working, df_engineering,
+				lambda: reset_cluster_stage( True ),
+				lambda before, after, columns, preserve: commit_cluster_stage( after, True ),
+				reset_processed=lambda: reset_cluster_stage( True ) )
 
-		with processed_data_container:
+		engineered_stage = st.session_state.get( 'cluster_pipeline_engineered' )
+		processed_stage = st.session_state.get( 'cluster_pipeline_processed' )
+		if engineered_stage is not None:
 			blue_divider( )
-			st.markdown( '##### Processed Data' )
-			st.caption(
-				f'Samples: {len( df_processed ):,} | Features: {len( df_processed.columns ):,}' )
-			render_data_editor( df_processed, key='cluster_processed_data' )
-		
+			st.markdown( '##### Engineered Data' )
+			render_data_editor( engineered_stage[ 0 ], key='cluster_feature_engineered_data', disabled=True )
+		active_stage = engineered_stage if engineered_stage is not None else processed_stage
+		if active_stage is None:
+			active_stage = st.session_state.get( 'cluster_embedding_baseline' )
+		if active_stage is not None:
+			df_processed, stage_features, stage_targets = active_stage
+			st.session_state[ 'features' ] = stage_features.copy( )
+			st.session_state[ 'targets' ] = stage_targets.copy( )
+		else:
+			df_processed = df_working.copy( )
+		commit_frame( df_processed )
+
 		# ------------------------------------------------------------------
 		# MODEL INPUT
 		# ------------------------------------------------------------------
@@ -17813,7 +17974,11 @@ elif mode == 'Clustering Models':
 		# ------------------------------------------------------------------
 		# MODEL SELECTION
 		# ------------------------------------------------------------------
-		st.markdown( '##### Clustering Model' )
+		blue_divider( )
+		st.markdown( '##### Training Data' )
+		render_data_editor( df_cluster_input, key='cluster_training_data', disabled=True )
+		blue_divider( )
+		st.markdown( '##### Model Training' )
 		
 		if 'cluster_kmeans_n_clusters' not in st.session_state:
 			st.session_state[ 'cluster_kmeans_n_clusters' ] = 3
