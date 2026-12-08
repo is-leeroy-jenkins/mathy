@@ -10620,11 +10620,12 @@ elif mode == 'Classification Models':
 			st.info( 'Evaluation data is incomplete. Retrain the classification model.' )
 			st.stop( )
 
-			class_labels = model.labels
-		display_labels = [ str( label ) for label in class_labels ]
-		matrix = confusion_matrix( y_test, y_prediction, labels=class_labels )
+		class_labels = model.labels
+		evaluation_labels = np.unique( np.concatenate( (class_labels, y_test, y_prediction) ) )
+		display_labels = [ str( label ) for label in evaluation_labels ]
+		matrix = confusion_matrix( y_test, y_prediction, labels=evaluation_labels )
 		precision, recall, f1, support = precision_recall_fscore_support(
-			y_test, y_prediction, labels=class_labels, zero_division=np.nan )
+			y_test, y_prediction, labels=evaluation_labels, zero_division=np.nan )
 		df_class_metrics = pd.DataFrame( { 'Class': display_labels, 'Precision': precision,
 			'Recall': recall, 'F1-score': f1, 'Support': support } )
 
@@ -10647,6 +10648,7 @@ elif mode == 'Classification Models':
 			st.metric( 'Balanced Accuracy', f'{balanced_accuracy_score( y_test, y_prediction ):0.2%}' )
 		with m2:
 			st.metric( 'Macro Precision', f'{precision_score( y_test, y_prediction, average="macro", zero_division=0 ):0.3f}' )
+			st.metric( 'Macro Recall', f'{recall_score( y_test, y_prediction, average="macro", zero_division=0 ):0.3f}' )
 		with m3:
 			st.metric( 'Macro F1', f'{f1_score( y_test, y_prediction, average="macro", zero_division=0 ):0.3f}' )
 		render_data_editor( df_scores, use_container_width=True,
