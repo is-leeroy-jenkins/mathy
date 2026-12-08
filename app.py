@@ -20097,6 +20097,14 @@ elif mode == 'Time-Series Models':
 		if df_processed is not None:
 			st.caption( f"Forecasts are reported on the applied {st.session_state.get( 'timeseries_applied_transform', 'None' )} scale." )
 		blue_divider( )
+		validation_enabled = st.checkbox( 'Evaluate chronological holdout', value=False,
+			key='timeseries_holdout_enabled' )
+		validation_size = st.slider( 'Holdout Observations (%)', 10, 40, 20,
+			key='timeseries_holdout_percent', disabled=not validation_enabled )
+		validation_count = max( 1, len( series ) * validation_size // 100 ) if validation_enabled else 0
+		st.caption( f'Historical validation: {len( series ) - validation_count} training / '
+			f'{validation_count} testing observations. Production forecasts use the complete series.' )
+
 		st.markdown( '##### Model Training' )
 
 		# ------------------------------------------------------------------
@@ -20148,8 +20156,24 @@ elif mode == 'Time-Series Models':
 					
 					model = LaggingSeries( lag=lag_linear_order )
 					start_time = time.time( )
+					validation_frame = pd.DataFrame( )
+					validation_metrics = { }
+					if validation_enabled:
+						try:
+							model.fit( series[ :-validation_count ] )
+							validation_prediction = model.predict( n_steps=validation_count )
+							validation_actual = series[ -validation_count: ]
+							validation_residual = validation_actual - validation_prediction
+							validation_frame = pd.DataFrame( { 'Observed': validation_actual,
+								'Predicted': validation_prediction, 'Residual': validation_residual },
+								index=series_values.index[ -validation_count: ] )
+							validation_metrics = { 'Holdout MAE': np.mean( np.abs( validation_residual ) ),
+								'Holdout RMSE': np.sqrt( np.mean( validation_residual ** 2 ) ) }
+						except Exception as ex:
+							st.warning( f'Chronological validation unavailable: {ex}' )
 					model.fit( series )
-					metrics = model.analyze( )
+					metrics = { f'In-sample {key}': value for key, value in model.analyze( ).items( ) }
+					metrics.update( validation_metrics )
 					forecast = model.predict( n_steps=lag_linear_horizon )
 					elapsed_seconds = time.time( ) - start_time
 					df_metrics = pd.DataFrame(
@@ -20164,13 +20188,14 @@ elif mode == 'Time-Series Models':
 					df_results = pd.DataFrame( { 'Period': forecast_index,
 						'Forecast': np.asarray( forecast, dtype=float ) } )
 					
-					lag_linear_signature = (series_col, len( series ), series_signature,
+					lag_linear_signature = (series_col, len( series ), series_signature, validation_count,
 						lag_linear_order, lag_linear_horizon)
 					
 					st.session_state[ 'timeseries_lag_linear_model' ] = model
 					st.session_state[ 'timeseries_lag_linear_forecast' ] = np.asarray( forecast,
 						dtype=float )
 					st.session_state[ 'timeseries_lag_linear_metrics' ] = df_metrics.copy( )
+					st.session_state[ 'timeseries_lag_linear_validation' ] = validation_frame.copy( )
 					st.session_state[ 'timeseries_lag_linear_results' ] = df_results.copy( )
 					st.session_state[ 'timeseries_lag_linear_signature' ] = lag_linear_signature
 					st.success( 'Lagged Linear Regression forecasting complete.' )
@@ -20183,7 +20208,7 @@ elif mode == 'Time-Series Models':
 					st.error( f'Lagged Linear Regression failed: {ex}' )
 			
 			lag_linear_signature = st.session_state.get( 'timeseries_lag_linear_signature', None )
-			current_lag_linear_signature = (series_col, len( series ), series_signature,
+			current_lag_linear_signature = (series_col, len( series ), series_signature, validation_count,
 				lag_linear_order, lag_linear_horizon)
 			
 			if lag_linear_signature == current_lag_linear_signature:
@@ -20207,6 +20232,18 @@ elif mode == 'Time-Series Models':
 			if not df_metrics.empty:
 				render_data_editor( df_metrics, use_container_width=True, hide_index=True,
 					disabled=True )
+				df_validation = st.session_state.get( 'timeseries_lag_linear_validation', pd.DataFrame( ) )
+				if validation_enabled and not df_validation.empty:
+					st.caption( 'Chronological Holdout Predictions' )
+					render_data_editor( df_validation, key='timeseries_lag_linear_validation_table',
+						disabled=True )
+					figure = px.line( df_validation, y=[ 'Observed', 'Predicted' ] )
+					render_mathy_plotly_chart( figure, 'timeseries_lag_linear_validation_chart',
+						'mathy_lag_linear_validation', 'Observed vs Holdout Prediction', 360 )
+					figure = px.line( df_validation, y='Residual', markers=True )
+					figure.add_hline( y=0, line_dash='dash' )
+					render_mathy_plotly_chart( figure, 'timeseries_lag_linear_residual_chart',
+						'mathy_lag_linear_residual', 'Chronological Residuals', 360 )
 			else:
 				st.info( 'Run Lagged Linear Regression to view model metrics.' )
 			
@@ -20390,8 +20427,24 @@ elif mode == 'Time-Series Models':
 						rando=lag_boost_random_state )
 					
 					start_time = time.time( )
+					validation_frame = pd.DataFrame( )
+					validation_metrics = { }
+					if validation_enabled:
+						try:
+							model.fit( series[ :-validation_count ] )
+							validation_prediction = model.predict( n_steps=validation_count )
+							validation_actual = series[ -validation_count: ]
+							validation_residual = validation_actual - validation_prediction
+							validation_frame = pd.DataFrame( { 'Observed': validation_actual,
+								'Predicted': validation_prediction, 'Residual': validation_residual },
+								index=series_values.index[ -validation_count: ] )
+							validation_metrics = { 'Holdout MAE': np.mean( np.abs( validation_residual ) ),
+								'Holdout RMSE': np.sqrt( np.mean( validation_residual ** 2 ) ) }
+						except Exception as ex:
+							st.warning( f'Chronological validation unavailable: {ex}' )
 					model.fit( series )
-					metrics = model.analyze( )
+					metrics = { f'In-sample {key}': value for key, value in model.analyze( ).items( ) }
+					metrics.update( validation_metrics )
 					forecast = model.predict( n_steps=lag_boost_horizon )
 					elapsed_seconds = time.time( ) - start_time
 					df_metrics = pd.DataFrame(
@@ -20426,7 +20479,7 @@ elif mode == 'Time-Series Models':
 						{ 'Property': 'Random State', 'Value': model.random_state } ]
 					
 					df_details = pd.DataFrame( detail_rows )
-					lag_boost_signature = (series_col, len( series ), series_signature,
+					lag_boost_signature = (series_col, len( series ), series_signature, validation_count,
 						lag_boost_order, lag_boost_loss, quantile, lag_boost_rate, lag_boost_iters,
 						lag_boost_leaf_nodes, max_depth, lag_boost_leaf, lag_boost_regularization,
 						lag_boost_features, lag_boost_bins, lag_boost_warm, lag_boost_stopping,
@@ -20437,6 +20490,7 @@ elif mode == 'Time-Series Models':
 					st.session_state[ 'timeseries_lag_boost_model' ] = model
 					st.session_state[ 'timeseries_lag_boost_forecast' ] = forecast.copy( )
 					st.session_state[ 'timeseries_lag_boost_metrics' ] = df_metrics.copy( )
+					st.session_state[ 'timeseries_lag_boost_validation' ] = validation_frame.copy( )
 					st.session_state[ 'timeseries_lag_boost_results' ] = df_results.copy( )
 					st.session_state[ 'timeseries_lag_boost_details' ] = df_details.copy( )
 					st.session_state[ 'timeseries_lag_boost_signature' ] = lag_boost_signature
@@ -20451,7 +20505,7 @@ elif mode == 'Time-Series Models':
 			
 			current_quantile = (lag_boost_quantile if lag_boost_loss == 'quantile' else None)
 			current_max_depth = (lag_boost_depth_input if lag_boost_use_depth else None)
-			current_lag_boost_signature = (series_col, len( series ), series_signature,
+			current_lag_boost_signature = (series_col, len( series ), series_signature, validation_count,
 				lag_boost_order, lag_boost_loss, current_quantile, lag_boost_rate, lag_boost_iters,
 				lag_boost_leaf_nodes, current_max_depth, lag_boost_leaf, lag_boost_regularization,
 				lag_boost_features, lag_boost_bins, lag_boost_warm, lag_boost_stopping,
@@ -20485,6 +20539,18 @@ elif mode == 'Time-Series Models':
 					st.caption( 'Model Details' )
 					render_data_editor( df_details, use_container_width=True, hide_index=True,
 						disabled=True )
+				df_validation = st.session_state.get( 'timeseries_lag_boost_validation', pd.DataFrame( ) )
+				if validation_enabled and not df_validation.empty:
+					st.caption( 'Chronological Holdout Predictions' )
+					render_data_editor( df_validation, key='timeseries_lag_boost_validation_table',
+						disabled=True )
+					figure = px.line( df_validation, y=[ 'Observed', 'Predicted' ] )
+					render_mathy_plotly_chart( figure, 'timeseries_lag_boost_validation_chart',
+						'mathy_lag_boost_validation', 'Observed vs Holdout Prediction', 360 )
+					figure = px.line( df_validation, y='Residual', markers=True )
+					figure.add_hline( y=0, line_dash='dash' )
+					render_mathy_plotly_chart( figure, 'timeseries_lag_boost_residual_chart',
+						'mathy_lag_boost_residual', 'Chronological Residuals', 360 )
 			else:
 				st.info( 'Run Lagged Boosting Regression to view model metrics.' )
 			
@@ -20594,8 +20660,24 @@ elif mode == 'Time-Series Models':
 						solver_options=None )
 					
 					start_time = time.time( )
+					validation_frame = pd.DataFrame( )
+					validation_metrics = { }
+					if validation_enabled:
+						try:
+							model.fit( series[ :-validation_count ] )
+							validation_prediction = model.predict( n_steps=validation_count )
+							validation_actual = series[ -validation_count: ]
+							validation_residual = validation_actual - validation_prediction
+							validation_frame = pd.DataFrame( { 'Observed': validation_actual,
+								'Predicted': validation_prediction, 'Residual': validation_residual },
+								index=series_values.index[ -validation_count: ] )
+							validation_metrics = { 'Holdout MAE': np.mean( np.abs( validation_residual ) ),
+								'Holdout RMSE': np.sqrt( np.mean( validation_residual ** 2 ) ) }
+						except Exception as ex:
+							st.warning( f'Chronological validation unavailable: {ex}' )
 					model.fit( series )
-					metrics = model.analyze( )
+					metrics = { f'In-sample {key}': value for key, value in model.analyze( ).items( ) }
+					metrics.update( validation_metrics )
 					forecast = model.predict( n_steps=lag_quantile_horizon )
 					elapsed_seconds = time.time( ) - start_time
 					if metrics is None:
@@ -20623,13 +20705,14 @@ elif mode == 'Time-Series Models':
 						{ 'Property': 'Forecast Horizon', 'Value': lag_quantile_horizon } ]
 					
 					df_details = pd.DataFrame( detail_rows )
-					lag_quantile_signature = (series_col, len( series ), series_signature,
+					lag_quantile_signature = (series_col, len( series ), series_signature, validation_count,
 						lag_quantile_order, lag_quantile_value, lag_quantile_alpha,
 						lag_quantile_fit, lag_quantile_solver, lag_quantile_horizon)
 					
 					st.session_state[ 'timeseries_lag_quantile_model' ] = model
 					st.session_state[ 'timeseries_lag_quantile_forecast' ] = forecast.copy( )
 					st.session_state[ 'timeseries_lag_quantile_metrics' ] = df_metrics.copy( )
+					st.session_state[ 'timeseries_lag_quantile_validation' ] = validation_frame.copy( )
 					st.session_state[ 'timeseries_lag_quantile_results' ] = df_results.copy( )
 					st.session_state[ 'timeseries_lag_quantile_details' ] = df_details.copy( )
 					st.session_state[ 'timeseries_lag_quantile_signature' ] = lag_quantile_signature
@@ -20643,7 +20726,7 @@ elif mode == 'Time-Series Models':
 					
 					st.error( f'Lagged Quantile Regression failed: {ex}' )
 			
-			current_lag_quantile_signature = (series_col, len( series ), series_signature,
+			current_lag_quantile_signature = (series_col, len( series ), series_signature, validation_count,
 				lag_quantile_order, lag_quantile_value, lag_quantile_alpha, lag_quantile_fit,
 				lag_quantile_solver, lag_quantile_horizon)
 			
@@ -20679,6 +20762,18 @@ elif mode == 'Time-Series Models':
 					st.caption( 'Model Details' )
 					render_data_editor( df_details, use_container_width=True, hide_index=True,
 						disabled=True )
+				df_validation = st.session_state.get( 'timeseries_lag_quantile_validation', pd.DataFrame( ) )
+				if validation_enabled and not df_validation.empty:
+					st.caption( 'Chronological Holdout Predictions' )
+					render_data_editor( df_validation, key='timeseries_lag_quantile_validation_table',
+						disabled=True )
+					figure = px.line( df_validation, y=[ 'Observed', 'Predicted' ] )
+					render_mathy_plotly_chart( figure, 'timeseries_lag_quantile_validation_chart',
+						'mathy_lag_quantile_validation', 'Observed vs Holdout Prediction', 360 )
+					figure = px.line( df_validation, y='Residual', markers=True )
+					figure.add_hline( y=0, line_dash='dash' )
+					render_mathy_plotly_chart( figure, 'timeseries_lag_quantile_residual_chart',
+						'mathy_lag_quantile_residual', 'Chronological Residuals', 360 )
 			else:
 				st.info( 'Run Lagged Quantile Regression to view model metrics.' )
 			
@@ -20767,8 +20862,24 @@ elif mode == 'Time-Series Models':
 					arima_order = (arima_p, arima_d, arima_q)
 					model = ARIMA( order=arima_order )
 					start_time = time.time( )
+					validation_frame = pd.DataFrame( )
+					validation_metrics = { }
+					if validation_enabled:
+						try:
+							model.fit( series[ :-validation_count ] )
+							validation_prediction = model.predict( n_steps=validation_count )
+							validation_actual = series[ -validation_count: ]
+							validation_residual = validation_actual - validation_prediction
+							validation_frame = pd.DataFrame( { 'Observed': validation_actual,
+								'Predicted': validation_prediction, 'Residual': validation_residual },
+								index=series_values.index[ -validation_count: ] )
+							validation_metrics = { 'Holdout MAE': np.mean( np.abs( validation_residual ) ),
+								'Holdout RMSE': np.sqrt( np.mean( validation_residual ** 2 ) ) }
+						except Exception as ex:
+							st.warning( f'Chronological validation unavailable: {ex}' )
 					model.fit( series )
-					metrics = model.analyze( )
+					metrics = { f'In-sample {key}': value for key, value in model.analyze( ).items( ) }
+					metrics.update( validation_metrics )
 					forecast = model.predict( n_steps=arima_horizon )
 					elapsed_seconds = time.time( ) - start_time
 					if metrics is None:
@@ -20795,12 +20906,13 @@ elif mode == 'Time-Series Models':
 						{ 'Property': 'BIC', 'Value': float( model.results.bic ) } ]
 					
 					df_details = pd.DataFrame( detail_rows )
-					arima_signature = (series_col, len( series ), series_signature, arima_p,
+					arima_signature = (series_col, len( series ), series_signature, validation_count, arima_p,
 						arima_d, arima_q, arima_horizon)
 					
 					st.session_state[ 'timeseries_arima_model' ] = model
 					st.session_state[ 'timeseries_arima_forecast' ] = forecast.copy( )
 					st.session_state[ 'timeseries_arima_metrics' ] = df_metrics.copy( )
+					st.session_state[ 'timeseries_arima_validation' ] = validation_frame.copy( )
 					st.session_state[ 'timeseries_arima_results' ] = df_results.copy( )
 					st.session_state[ 'timeseries_arima_details' ] = df_details.copy( )
 					st.session_state[ 'timeseries_arima_signature' ] = arima_signature
@@ -20813,7 +20925,7 @@ elif mode == 'Time-Series Models':
 					
 					st.error( f'ARIMA forecasting failed: {ex}' )
 			
-			current_arima_signature = (series_col, len( series ), series_signature, arima_p,
+			current_arima_signature = (series_col, len( series ), series_signature, validation_count, arima_p,
 				arima_d, arima_q, arima_horizon)
 			
 			arima_signature = st.session_state.get( 'timeseries_arima_signature', None )
@@ -20843,6 +20955,18 @@ elif mode == 'Time-Series Models':
 					st.caption( 'Model Details' )
 					render_data_editor( df_details, use_container_width=True, hide_index=True,
 						disabled=True )
+				df_validation = st.session_state.get( 'timeseries_arima_validation', pd.DataFrame( ) )
+				if validation_enabled and not df_validation.empty:
+					st.caption( 'Chronological Holdout Predictions' )
+					render_data_editor( df_validation, key='timeseries_arima_validation_table',
+						disabled=True )
+					figure = px.line( df_validation, y=[ 'Observed', 'Predicted' ] )
+					render_mathy_plotly_chart( figure, 'timeseries_arima_validation_chart',
+						'mathy_arima_validation', 'Observed vs Holdout Prediction', 360 )
+					figure = px.line( df_validation, y='Residual', markers=True )
+					figure.add_hline( y=0, line_dash='dash' )
+					render_mathy_plotly_chart( figure, 'timeseries_arima_residual_chart',
+						'mathy_arima_residual', 'Chronological Residuals', 360 )
 			else:
 				st.info( 'Run ARIMA to view model metrics.' )
 			
@@ -20976,8 +21100,24 @@ elif mode == 'Time-Series Models':
 					
 					model = SARIMA( order=nonseasonal_order, seasonal=seasonal_order )
 					start_time = time.time( )
+					validation_frame = pd.DataFrame( )
+					validation_metrics = { }
+					if validation_enabled:
+						try:
+							model.fit( series[ :-validation_count ] )
+							validation_prediction = model.predict( n_steps=validation_count )
+							validation_actual = series[ -validation_count: ]
+							validation_residual = validation_actual - validation_prediction
+							validation_frame = pd.DataFrame( { 'Observed': validation_actual,
+								'Predicted': validation_prediction, 'Residual': validation_residual },
+								index=series_values.index[ -validation_count: ] )
+							validation_metrics = { 'Holdout MAE': np.mean( np.abs( validation_residual ) ),
+								'Holdout RMSE': np.sqrt( np.mean( validation_residual ** 2 ) ) }
+						except Exception as ex:
+							st.warning( f'Chronological validation unavailable: {ex}' )
 					model.fit( series )
-					metrics = model.analyze( )
+					metrics = { f'In-sample {key}': value for key, value in model.analyze( ).items( ) }
+					metrics.update( validation_metrics )
 					forecast = model.predict( n_steps=sarima_horizon )
 					elapsed_seconds = time.time( ) - start_time
 					if metrics is None:
@@ -21003,7 +21143,7 @@ elif mode == 'Time-Series Models':
 						{ 'Property': 'BIC', 'Value': float( model.results.bic ) } ]
 					
 					df_details = pd.DataFrame( detail_rows )
-					sarima_signature = (series_col, len( series ), series_signature, sarima_p,
+					sarima_signature = (series_col, len( series ), series_signature, validation_count, validation_count, sarima_p,
 						sarima_d, sarima_q, sarima_seasonal_p, sarima_seasonal_d,
 						sarima_seasonal_q,
 						effective_seasonal_period, sarima_horizon)
@@ -21011,6 +21151,7 @@ elif mode == 'Time-Series Models':
 					st.session_state[ 'timeseries_sarima_model' ] = model
 					st.session_state[ 'timeseries_sarima_forecast' ] = forecast.copy( )
 					st.session_state[ 'timeseries_sarima_metrics' ] = df_metrics.copy( )
+					st.session_state[ 'timeseries_sarima_validation' ] = validation_frame.copy( )
 					st.session_state[ 'timeseries_sarima_results' ] = df_results.copy( )
 					st.session_state[ 'timeseries_sarima_details' ] = df_details.copy( )
 					st.session_state[ 'timeseries_sarima_signature' ] = sarima_signature
@@ -21027,7 +21168,7 @@ elif mode == 'Time-Series Models':
 				value > 0 for value in (sarima_seasonal_p, sarima_seasonal_d, sarima_seasonal_q) )
 			
 			current_seasonal_period = (sarima_seasonal_period if current_uses_seasonality else 0)
-			current_sarima_signature = (series_col, len( series ), series_signature, sarima_p,
+			current_sarima_signature = (series_col, len( series ), series_signature, validation_count, validation_count, sarima_p,
 				sarima_d, sarima_q, sarima_seasonal_p, sarima_seasonal_d, sarima_seasonal_q,
 				current_seasonal_period, sarima_horizon)
 			
@@ -21058,6 +21199,18 @@ elif mode == 'Time-Series Models':
 					st.caption( 'Model Details' )
 					render_data_editor( df_details, use_container_width=True, hide_index=True,
 						disabled=True )
+				df_validation = st.session_state.get( 'timeseries_sarima_validation', pd.DataFrame( ) )
+				if validation_enabled and not df_validation.empty:
+					st.caption( 'Chronological Holdout Predictions' )
+					render_data_editor( df_validation, key='timeseries_sarima_validation_table',
+						disabled=True )
+					figure = px.line( df_validation, y=[ 'Observed', 'Predicted' ] )
+					render_mathy_plotly_chart( figure, 'timeseries_sarima_validation_chart',
+						'mathy_sarima_validation', 'Observed vs Holdout Prediction', 360 )
+					figure = px.line( df_validation, y='Residual', markers=True )
+					figure.add_hline( y=0, line_dash='dash' )
+					render_mathy_plotly_chart( figure, 'timeseries_sarima_residual_chart',
+						'mathy_sarima_residual', 'Chronological Residuals', 360 )
 			else:
 				st.info( 'Run SARIMA to view model metrics.' )
 			
