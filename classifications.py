@@ -923,8 +923,24 @@ class LeastSquares( Classifier ):
 	                                                      classification report.
 	    confusion_matrix_values (Optional[np.ndarray]): Most recently calculated
 	                                                    confusion-matrix values."""
-	model: skc.LinearRegression
+	model: skc.LinearRegression | skc.SGDClassifier
 	fit_intercept: bool
+	method: str
+	copy_X: bool
+	positive: bool
+	tol: float
+	n_jobs: int
+	weighting: str
+	learning_schedule: str
+	power_t: float
+	early_stopping: bool
+	validation_fraction: float
+	n_iter_no_change: int
+	average: bool
+	sample_weight: Optional[ np.ndarray ]
+	train_indices: Optional[ np.ndarray ]
+	test_indices: Optional[ np.ndarray ]
+	residual_sum_squares: Optional[ np.ndarray ]
 	class_labels: Optional[ np.ndarray ]
 	X: Optional[ np.ndarray ]
 	y: Optional[ np.ndarray ]
@@ -944,7 +960,10 @@ class LeastSquares( Classifier ):
 	confusion_matrix_values: Optional[ np.ndarray ]
 	
 	def __init__( self, alpha: float=0.0001, eta: float=0.01, iters: int=1000,
-		shuffle: bool=False, penalty: Optional[ str ]='l2', random: int=42, fit_intercept: bool=True ) -> None:
+		shuffle: bool=False, penalty: Optional[ str ]='l2', random: int=42, fit_intercept: bool=True, method: str='ols', copy_X: bool=True,
+		positive: bool=False, tol: float=0.000001, n_jobs: int=1, weighting: str='none',
+		learning_schedule: str='constant', power_t: float=0.5, early_stopping: bool=False,
+		validation_fraction: float=0.1, n_iter_no_change: int=5, average: bool=False ) -> None:
 		"""Initialize LeastSquares.
 		
 		Purpose:
@@ -977,7 +996,41 @@ class LeastSquares( Classifier ):
 		self.learning_rate = eta
 		self.random_state = random
 		self.fit_intercept = fit_intercept
-		self.model = skc.LinearRegression( fit_intercept=self.fit_intercept )
+		self.method = method
+		self.copy_X = copy_X
+		self.positive = positive
+		self.tol = tol
+		self.n_jobs = n_jobs
+		self.weighting = weighting
+		self.learning_schedule = learning_schedule
+		self.power_t = power_t
+		self.early_stopping = early_stopping
+		self.validation_fraction = validation_fraction
+		self.n_iter_no_change = n_iter_no_change
+		self.average = average
+		self.sample_weight = None
+		self.train_indices = None
+		self.test_indices = None
+		self.residual_sum_squares = None
+		if self.method not in ( 'ols', 'weighted', 'nonnegative', 'iterative' ):
+			raise ValueError( 'Unsupported least-squares estimation method.' )
+		if self.weighting not in ( 'none', 'balanced', 'custom', 'sample' ):
+			raise ValueError( 'Unsupported weighting method.' )
+		if self.method == 'weighted' and self.weighting == 'none':
+			raise ValueError( 'Weighted least squares requires a weighting strategy.' )
+		if self.method != 'weighted' and self.weighting != 'none':
+			raise ValueError( 'Select weighted least squares to apply sample weights.' )
+		if self.method == 'iterative':
+			self.model = skc.SGDClassifier( loss='squared_error', penalty=None,
+				fit_intercept=self.fit_intercept, max_iter=self.max_iter,
+				tol=self.tol, learning_rate=self.learning_schedule, eta0=self.learning_rate,
+				power_t=self.power_t, shuffle=self.shuffle, early_stopping=self.early_stopping,
+				validation_fraction=self.validation_fraction, n_iter_no_change=self.n_iter_no_change,
+				average=self.average, n_jobs=self.n_jobs, random_state=self.random_state )
+		else:
+			self.model = skc.LinearRegression( fit_intercept=self.fit_intercept,
+				copy_X=self.copy_X, positive=self.positive or self.method == 'nonnegative',
+				tol=self.tol, n_jobs=self.n_jobs )
 	
 	def __dir__( self ) -> List[ str ]:
 		"""List public members.
@@ -1063,7 +1116,7 @@ class LeastSquares( Classifier ):
 		    AttributeError: Raised when the `iterations` operation cannot complete."""
 		if not self.is_fitted:
 			raise AttributeError( 'The model data has not been trained!' )
-		return None
+		return self.model.n_iter_ if self.method == 'iterative' else None
 	
 	@property
 	def labels( self ) -> np.ndarray:
@@ -1093,7 +1146,8 @@ class LeastSquares( Classifier ):
 		return True
 
 	def split_data( self, X: np.ndarray, y: np.ndarray,
-		size: float=0.2, random: int=42 ) -> Tuple[ np.ndarray, np.ndarray, np.ndarray, np.ndarray ]:
+		size: float=0.2, random: int=42, shuffle: bool=True,
+		stratify: bool=False ) -> Tuple[ np.ndarray, np.ndarray, np.ndarray, np.ndarray ]:
 		"""Split feature and target data.
 		
 		Purpose:
@@ -1115,7 +1169,18 @@ class LeastSquares( Classifier ):
 		try:
 			throw_if( 'X', X )
 			throw_if( 'y', y )
-			return split( X, y, test_size=size, random_state=random )
+			self.X = X
+			self.y = y
+			self.test_size = size
+			self.split_random_state = random
+			self.split_shuffle = shuffle
+			self.split_stratify = self.y if stratify else None
+			self.row_indices = np.arange( len( self.y ) )
+			X_train, X_test, y_train, y_test, self.train_indices, self.test_indices = split(
+				self.X, self.y, self.row_indices, test_size=self.test_size,
+				random_state=self.split_random_state, shuffle=self.split_shuffle,
+				stratify=self.split_stratify )
+			return X_train, X_test, y_train, y_test
 		except Exception as e:
 			exception = Error( e )
 			exception.module = 'mathy'
@@ -1143,7 +1208,12 @@ class LeastSquares( Classifier ):
 		try:
 			throw_if( 'X', X )
 			self.X = X
-			self.decision = self.model.predict( self.X )
+			if self.method == 'iterative':
+				self.decision = self.model.decision_function( self.X )
+				if self.decision.ndim == 1:
+					self.decision = np.column_stack( ( -self.decision, self.decision ) )
+			else:
+				self.decision = self.model.predict( self.X )
 			return self.decision
 		except Exception as e:
 			exception = Error( e )
@@ -1153,7 +1223,7 @@ class LeastSquares( Classifier ):
 			Logger( ).write( exception )
 			raise exception
 	
-	def fit( self, X: np.ndarray, y: np.ndarray ) -> LeastSquares | None:
+	def fit( self, X: np.ndarray, y: np.ndarray, sample_weight: Optional[ np.ndarray ]=None ) -> LeastSquares | None:
 		"""Train the classifier.
 		
 		Purpose:
@@ -1181,7 +1251,24 @@ class LeastSquares( Classifier ):
 			if len( self.class_labels ) < 2:
 				raise ValueError( 'Classification requires at least two classes.' )
 			self.encoded_targets = (self.y[:, None] == self.class_labels).astype( float )
-			self.model.fit( self.X, self.encoded_targets )
+			self.sample_weight = sample_weight
+			if self.weighting == 'balanced':
+				_, counts = np.unique( self.y, return_counts=True )
+				self.sample_weight = len( self.y ) / (len( counts ) * counts[
+					np.searchsorted( self.class_labels, self.y ) ])
+			if self.weighting in ( 'custom', 'sample' ) or self.sample_weight is not None:
+				throw_if( 'sample_weight', self.sample_weight )
+				if (self.sample_weight.shape != self.y.shape or
+					not np.isfinite( self.sample_weight ).all( ) or
+					np.any( self.sample_weight < 0 ) or not np.any( self.sample_weight > 0 )):
+					raise ValueError( 'Sample weights must be finite, nonnegative and aligned with training labels.' )
+			if self.method == 'iterative':
+				self.model.fit( self.X, self.y )
+			else:
+				self.model.fit( self.X.copy( ), self.encoded_targets,
+					sample_weight=self.sample_weight )
+				residual = self.encoded_targets - self.model.predict( self.X )
+				self.residual_sum_squares = np.sum( residual ** 2, axis=0 )
 			self.training_score = accuracy_score( self.y, self.predict( self.X ) )
 			return self
 		except Exception as e:
@@ -1211,7 +1298,10 @@ class LeastSquares( Classifier ):
 		try:
 			throw_if( 'X', X )
 			self.X = X
-			self.prediction = self.class_labels[ np.argmax( self.model.predict( self.X ), axis=1 ) ]
+			if self.method == 'iterative':
+				self.prediction = self.model.predict( self.X )
+			else:
+				self.prediction = self.class_labels[ np.argmax( self.model.predict( self.X ), axis=1 ) ]
 			return self.prediction
 		except Exception as e:
 			exception = Error( e )
