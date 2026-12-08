@@ -8115,6 +8115,9 @@ elif mode == 'Classification Models':
 					"""
 					for reset_key, reset_value in least_squares_defaults.items( ):
 						st.session_state[ reset_key ] = reset_value
+					for reset_key in list( st.session_state.keys( ) ):
+						if reset_key.startswith( 'classification_least_squares_weight_' ):
+							del st.session_state[ reset_key ]
 					
 					st.session_state[ 'elapsed_seconds' ] = 0.0
 					st.session_state[ 'model' ]=None
@@ -8180,11 +8183,11 @@ elif mode == 'Classification Models':
 							if least_squares_weighting == 'custom':
 								least_squares_custom = {
 									label: st.number_input( f'Weight: {label}', min_value=0.0,
-										value=1.0, key=f'classification_least_squares_weight_{index}' )
+										value=1.0, key=f'classification_least_squares_weight_{index}_{label}' )
 									for index, label in enumerate( np.unique( y ) ) }
 							elif least_squares_weighting == 'sample':
-								weight_columns = [ column for column in df_working.select_dtypes(
-									include='number' ).columns if column not in active_features and
+								weight_columns = [ column for column in df_original.select_dtypes(
+									include='number' ).columns if column not in active_features and column not in st.session_state.get( 'features', [ ] ) and
 									column != target_name ]
 								if weight_columns:
 									least_squares_weight_column = st.selectbox( 'Sample Weight Column',
@@ -8280,9 +8283,9 @@ elif mode == 'Classification Models':
 						if least_squares_weighting == 'custom':
 							sample_weight = np.array( [ least_squares_custom[ label ] for label in y_train ] )
 						elif least_squares_weighting == 'sample':
-							if least_squares_weight_column is None or not df_working.index.is_unique:
+							if least_squares_weight_column is None or not df_original.index.is_unique:
 								raise ValueError( 'Sample weighting requires an unused numeric column and unique row identifiers.' )
-							sample_weight = df_working.loc[ df_model.index,
+							sample_weight = df_original.loc[ df_model.index,
 								least_squares_weight_column ].to_numpy( )[ model.train_indices ]
 						model.fit( X_train, y_train, sample_weight=sample_weight )
 						y_prediction = model.predict( X_test )
@@ -10854,6 +10857,30 @@ elif mode == 'Classification Models':
 		render_mathy_plotly_chart( figure, 'classification_observed_predicted_chart',
 			'mathy_classification_observed_predicted', 'Classification Error Distribution', 500 )
 
+		proba = None
+		decision = None
+		if model.supports_probability:
+			try:
+				proba = model.predict_probability( X_test )
+				if (proba.shape != (len( y_test ), len( class_labels )) or
+					not np.isfinite( proba ).all( ) or np.any( proba < 0 ) or
+					np.any( proba > 1 ) or not np.allclose( proba.sum( axis=1 ), 1.0 )):
+					proba = None
+					st.warning( 'The classifier returned invalid probability estimates.' )
+			except Exception as e:
+				proba = None
+				st.warning( f'Probability estimation failed: {e}' )
+		if model.supports_decision_function:
+			try:
+				decision = model.decision_function( X_test )
+				if decision.ndim == 1 and len( class_labels ) == 2:
+					decision = np.column_stack( (-decision, decision) )
+				if decision.shape != (len( y_test ), len( class_labels )) or not np.isfinite( decision ).all( ):
+					decision = None
+			except Exception as e:
+				decision = None
+				st.warning( f'Decision scores unavailable: {e}' )
+
 		# ------------------------------------------------------------------
 		# Misclassification Analysis
 		# ------------------------------------------------------------------
@@ -10889,6 +10916,19 @@ elif mode == 'Classification Models':
 				df_observations[ actual_name ] = y_test
 				df_observations[ predicted_name ] = y_prediction
 				df_observations[ outcome_name ] = np.where( error_mask, 'Incorrect', 'Correct' )
+				if proba is not None:
+					probability_name = 'Predicted Probability'
+					while probability_name in df_observations.columns:
+						probability_name = f'_{probability_name}'
+					predicted_indices = pd.Index( class_labels ).get_indexer( y_prediction )
+					df_observations[ probability_name ] = proba[
+						np.arange( len( y_test ) ), predicted_indices ]
+				if decision is not None:
+					margin_name = 'Decision Margin'
+					while margin_name in df_observations.columns:
+						margin_name = f'_{margin_name}'
+					ordered_scores = np.sort( decision, axis=1 )
+					df_observations[ margin_name ] = ordered_scores[ :, -1 ] - ordered_scores[ :, -2 ]
 				st.markdown( '###### Misclassified Test Observations' )
 				render_data_editor( df_observations.loc[ error_mask ].copy( ), use_container_width=True,
 					key='classification_error_observations_table' )
@@ -10904,6 +10944,10 @@ elif mode == 'Classification Models':
 				df_plot[ actual_name ] = df_plot[ actual_name ].astype( str )
 				df_plot[ predicted_name ] = df_plot[ predicted_name ].astype( str )
 				hover_columns = [ observation_name, position_name, actual_name, predicted_name ]
+				if proba is not None:
+					hover_columns.append( probability_name )
+				if decision is not None:
+					hover_columns.append( margin_name )
 				if len( feature_names ) == 1 or error_x == error_y:
 					figure = px.strip( df_plot, x=error_x, y=actual_name,
 						color=outcome_name, hover_data=hover_columns,
@@ -10926,11 +10970,14 @@ elif mode == 'Classification Models':
 					f'Weighting: {model.weighting} | Parallel jobs: {model.n_jobs}' )
 				df_coefficients = pd.DataFrame( model.weights.T,
 					index=df_trained.columns[ :-1 ], columns=[ str( label ) for label in model.labels ] )
-				df_coefficients = df_coefficients.rename_axis( 'Feature' ).reset_index( )
+				coefficient_feature_name = 'Feature'
+				while coefficient_feature_name in df_coefficients.columns:
+					coefficient_feature_name = f'_{coefficient_feature_name}'
+				df_coefficients = df_coefficients.rename_axis( coefficient_feature_name ).reset_index( )
 				render_data_editor( df_coefficients, use_container_width=True,
 					key='classification_least_squares_coefficients' )
-				figure = px.bar( df_coefficients.melt( id_vars='Feature', var_name='Class',
-					value_name='Coefficient' ), x='Coefficient', y='Feature', color='Class',
+				figure = px.bar( df_coefficients.melt( id_vars=coefficient_feature_name, var_name='Class',
+					value_name='Coefficient' ), x='Coefficient', y=coefficient_feature_name, color='Class',
 					barmode='group', orientation='h' )
 				render_mathy_plotly_chart( figure, 'classification_least_squares_coefficients_chart',
 					'mathy_classification_least_squares_coefficients', 'Class Coefficients', 400 )
@@ -10958,30 +11005,6 @@ elif mode == 'Classification Models':
 		# ------------------------------------------------------------------
 		blue_divider( )
 		st.markdown( '##### Advanced Classification Diagnostics' )
-		proba = None
-		decision = None
-		if model.supports_probability:
-			try:
-				proba = model.predict_probability( X_test )
-				if (proba.shape != (len( y_test ), len( class_labels )) or
-					not np.isfinite( proba ).all( ) or np.any( proba < 0 ) or
-					np.any( proba > 1 ) or not np.allclose( proba.sum( axis=1 ), 1.0 )):
-					proba = None
-					st.warning( 'The classifier returned invalid probability estimates.' )
-			except Exception as e:
-				proba = None
-				st.warning( f'Probability estimation failed: {e}' )
-		if model.supports_decision_function:
-			try:
-				decision = model.decision_function( X_test )
-				if decision.ndim == 1 and len( class_labels ) == 2:
-					decision = np.column_stack( (-decision, decision) )
-				if decision.shape != (len( y_test ), len( class_labels )) or not np.isfinite( decision ).all( ):
-					decision = None
-			except Exception as e:
-				decision = None
-				st.warning( f'Decision scores unavailable: {e}' )
-
 		curve_scores = proba if proba is not None else decision
 		if curve_scores is not None:
 			roc_figure = go.Figure( )
