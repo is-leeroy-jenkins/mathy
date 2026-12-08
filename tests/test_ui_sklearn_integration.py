@@ -143,3 +143,50 @@ class UIIntegrationContracts( unittest.TestCase ):
 		estimators = [ ('logistic', LogisticRegression( )), ('tree', DecisionTreeClassifier( )) ]
 		self.assertFalse( VotingModel( estimators=estimators, vote='hard' ).supports_probability )
 		self.assertTrue( VotingModel( estimators=estimators, vote='soft' ).supports_probability )
+
+	def test_least_squares_estimation_methods( self ) -> None:
+		"""Verify class labels, score shapes, weight alignment and input preservation."""
+		X = np.repeat( np.eye( 3 ), 20, axis=0 )
+		y = np.repeat( np.array( [ 'a', 'b', 'c' ] ), 20 )
+		for method, weighting in ( ('ols', 'none'), ('weighted', 'balanced'),
+			('weighted', 'custom'), ('weighted', 'sample'), ('nonnegative', 'none'),
+			('iterative', 'none') ):
+			with self.subTest( method=method, weighting=weighting ):
+				model = LeastSquares( method=method, weighting=weighting, copy_X=False,
+					eta=0.01, shuffle=True )
+				X_train, X_test, y_train, y_test = model.split_data( X, y, stratify=True )
+				original = X_train.copy( )
+				weights = np.ones( len( y_train ) ) if weighting in ( 'custom', 'sample' ) else None
+				model.fit( X_train, y_train, sample_weight=weights )
+				np.testing.assert_array_equal( X_train, original )
+				np.testing.assert_array_equal( X_test, X[ model.test_indices ] )
+				np.testing.assert_array_equal( y_test, y[ model.test_indices ] )
+				np.testing.assert_array_equal( model.labels, np.unique( y ) )
+				self.assertEqual( model.decision_function( X_test ).shape, ( len( y_test ), 3 ) )
+				self.assertFalse( model.supports_probability )
+				if method == 'nonnegative':
+					self.assertTrue( np.all( model.weights >= 0 ) )
+
+	def test_classification_partition_positions( self ) -> None:
+		"""Verify partition positions preserve duplicate rows and label alignment."""
+		X = np.repeat( np.eye( 3 ), 20, axis=0 )
+		y = np.repeat( np.arange( 3 ), 20 )
+		for model in ( Perceptron( ), Lasso( ), LogisticModel( ), GradientDescent( ) ):
+			X_train, X_test, y_train, y_test = model.split_data( X, y )
+			np.testing.assert_array_equal( X_train, X[ model.train_indices ] )
+			np.testing.assert_array_equal( X_test, X[ model.test_indices ] )
+			np.testing.assert_array_equal( y_test, y[ model.test_indices ] )
+			self.assertEqual( len( np.intersect1d( model.train_indices, model.test_indices ) ), 0 )
+
+	def test_classification_performance_layout( self ) -> None:
+		"""Verify the classification profile replaces the old metric cards and error chart."""
+		source = (Path( __file__ ).resolve( ).parents[ 1 ] / 'app.py').read_text( encoding='utf-8' )
+		section = source.split( "elif mode == 'Classification Models':", 1 )[ 1 ].split(
+			"elif mode == 'Regression Models':", 1 )[ 0 ]
+		performance = section.split( "##### Model Performance", 1 )[ 1 ].split(
+			"##### Predictions", 1 )[ 0 ]
+		self.assertNotIn( 'st.metric(', performance )
+		self.assertIn( 'Classification Performance Profile', performance )
+		self.assertIn( 'classification_error_observations_table', section )
+		self.assertIn( 'classification_error_pairs_table', section )
+		ast.parse( source )
