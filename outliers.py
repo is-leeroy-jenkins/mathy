@@ -385,17 +385,12 @@ class IsolationForest( Outlier ):
 		try:
 			throw_if( 'X', X )
 			df_scores = self.score( X, y )
-			df_summary = pd.DataFrame( {
-						'Metric': [ 'Inliers', 'Outliers', 'Contamination', 'Quality' ],
-						'Value': [ float( self.inliers ), float( self.outliers ),
-						           float( self.model.contamination ),
-						           float( round( self.inliers / len( df_scores ), 4 ) ) ]
-				} )
-			
-			df_plot = pd.DataFrame( {
-						'Label': [ 'Inliers', 'Outliers' ],
-						'Count': [ float( self.inliers ), float( self.outliers ) ]
-				} )
+			df_summary = pd.DataFrame( { 'Metric': [ 'Inliers', 'Outliers', 'Contamination', 'Quality' ],
+					'Value': [ float( self.inliers ), float( self.outliers ),
+						float( self.model.contamination ),
+						float( round( self.inliers / len( df_scores ), 4 ) ) ] } )
+			df_plot = pd.DataFrame( { 'Label': [ 'Inliers', 'Outliers' ],
+				'Count': [ float( self.inliers ), float( self.outliers ) ] } )
 			
 			plt.figure( figsize=(8, 6) )
 			sns.barplot( data=df_plot, x='Label', y='Count' )
@@ -982,8 +977,7 @@ class EllipticSquare( Outlier ):
 		    y (Optional[np.ndarray]): Optional target vector accepted for interface consistency.
 		
 		Returns:
-		    pd.DataFrame | None: Summary dataframe containing aggregate anomaly-detection
-		                         metrics.
+		    pd.DataFrame | None: Summary dataframe containing aggregate anomaly-detection metrics.
 		
 		Raises:
 		    Error: Raised when validation, scoring, summary construction, or chart rendering

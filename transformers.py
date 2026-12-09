@@ -959,8 +959,7 @@ class ColumnTransformer( Transformer ):
 		self.transformer_weights = transformer_weights
 		self.verbose = verbose
 		self.model = sc.ColumnTransformer( transformers=self.transformers,
-			remainder=self.remainder,
-			sparse_threshold=self.sparse_threshold, n_jobs=self.n_jobs,
+			remainder=self.remainder, sparse_threshold=self.sparse_threshold, n_jobs=self.n_jobs,
 			transformer_weights=self.transformer_weights, verbose=self.verbose )
 		self.transformed_data = None
 	

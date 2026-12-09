@@ -44,6 +44,8 @@
 from __future__ import annotations
 
 import base64
+
+import scalers
 from boogr import Error, Logger
 import streamlit as st
 import pandas as pd
@@ -4526,7 +4528,8 @@ with st.sidebar:
 							table_name = create_available_table_names( [ file_stem ], list_tables( ) )[ 0 ]
 							df_tables = { table_name: df_csv }
 
-						persisted_tables = write_dataframe_tables_to_database( df_tables, overwrite=False )
+						persisted_tables = write_dataframe_tables_to_database( df_tables,
+							overwrite=False )
 						first_table = next( iter( persisted_tables ) )
 						st.session_state[ 'custom_upload_signature' ] = upload_signature
 						st.session_state[ 'custom_upload_tables' ] = persisted_tables
@@ -4538,7 +4541,8 @@ with st.sidebar:
 						st.rerun( )
 
 					persisted_tables = st.session_state.get( 'custom_upload_tables', { } )
-					available_tables = [ table for table in persisted_tables if table in list_tables( ) ]
+					available_tables = \
+						[ table for table in persisted_tables if table in list_tables( ) ]
 					if available_tables:
 						active_custom_table = st.session_state.get( 'active_database_table', '' )
 						selected_custom_table = active_custom_table if active_custom_table in available_tables else available_tables[ 0 ]
@@ -5897,7 +5901,6 @@ elif mode == 'Classification Models':
 		st.session_state[ 'df_original' ] = df_original.copy( )
 		numeric_columns = st.session_state.get( 'numeric_columns', [ ] ).copy( )
 		categorical_columns = st.session_state.get( 'categorical_columns', [ ] ).copy( )
-		
 		st.session_state[ 'numeric_columns' ] = numeric_columns
 		st.session_state[ 'categorical_columns' ] = categorical_columns
 		if len( df_original.columns ) < 2:
@@ -7676,7 +7679,8 @@ elif mode == 'Classification Models':
 									commit_classification_processed_frame( df_input, df_output,
 										X_cols, False )
 									retained = [ X_cols[ i ] for i in selector.indices_ ]
-									record_classification_feature_charts( 'Sequential Back Selection', 'selection', X_cols, df_input,
+									record_classification_feature_charts(
+										'Sequential Back Selection', 'selection', X_cols, df_input,
 										df_input[ retained ] )
 									st.success( 'SBS applied.' )
 									st.rerun( )
@@ -7729,9 +7733,13 @@ elif mode == 'Classification Models':
 									df_output = replace_columns( df_input, X_cols, result, 'rfe' )
 									commit_classification_processed_frame( df_input, df_output,
 										X_cols, False )
-									retained = [ column for column, keep in zip( X_cols, selector.model.get_support( ) ) if keep ]
-									record_classification_feature_charts( 'Recursive Feature Elimination', 'selection', X_cols, df_input,
-										df_input[ retained ], pd.Series( selector.model.ranking_, index=X_cols, name='Feature ranks' ) )
+									retained = [ column for column, keep in
+										zip( X_cols, selector.model.get_support( ) ) if keep ]
+									record_classification_feature_charts(
+										'Recursive Feature Elimination', 'selection', X_cols,
+										df_input, df_input[ retained ],
+										pd.Series( selector.model.ranking_, index=X_cols,
+											name='Feature ranks' ) )
 									st.success( 'RFE applied.' )
 									st.rerun( )
 								else:
@@ -11066,9 +11074,6 @@ elif mode == 'Classification Models':
 				elif model.method == 'iterative':
 					st.caption( f'Convergence iterations: {model.iterations}' )
 
-		# ------------------------------------------------------------------
-		# Advanced Classification Diagnostics
-		# ------------------------------------------------------------------
 		blue_divider( )
 		st.markdown( '##### Advanced Classification Diagnostics' )
 		curve_scores = proba if proba is not None else decision
@@ -11078,7 +11083,7 @@ elif mode == 'Classification Models':
 			for index, label in enumerate( class_labels ):
 				y_binary = y_test == label
 				if not y_binary.any( ) or y_binary.all( ):
-					st.caption( f'Class {label}: ROC and PR require both positive and negative observations.' )
+					st.caption( f'Class {label}: ROC and PR require both + and - observations.' )
 					continue
 				scores = curve_scores[ :, index ]
 				fpr, tpr, thresholds = roc_curve( y_binary, scores )
@@ -11106,8 +11111,8 @@ elif mode == 'Classification Models':
 			predicted_indices = pd.Index( class_labels ).get_indexer( y_prediction )
 			df_confidence = pd.DataFrame( { 'Probability': proba[ np.arange( len( y_test ) ), predicted_indices ],
 				'Outcome': np.where( y_test == y_prediction, 'Correct', 'Incorrect' ) } )
-			figure = px.histogram( df_confidence, x='Probability', color='Outcome',
-				barmode='group', nbins=20, color_discrete_map={ 'Correct': '#16A34A', 'Incorrect': '#DC2626' } )
+			figure = px.histogram( df_confidence, x='Probability', color='Outcome', barmode='group',
+				nbins=20, color_discrete_map={ 'Correct': '#16A34A', 'Incorrect': '#DC2626' } )
 			figure.update_xaxes( range=[ 0, 1 ] )
 			render_mathy_plotly_chart( figure, 'classification_confidence_chart',
 				'mathy_classification_confidence', 'Predicted Class Probability', 500 )
@@ -11118,11 +11123,13 @@ elif mode == 'Classification Models':
 				if y_binary.sum( ) < 2 or (~y_binary).sum( ) < 2:
 					continue
 				observed, estimated = calibration_curve( y_binary, proba[ :, index ], n_bins=5 )
-				figure.add_trace( go.Scatter( x=estimated, y=observed, mode='lines+markers', name=str( label ) ) )
+				figure.add_trace( go.Scatter( x=estimated, y=observed, mode='lines+markers',
+					name=str( label ) ) )
 			if figure.data:
 				figure.add_trace( go.Scatter( x=[ 0, 1 ], y=[ 0, 1 ], mode='lines',
 					name='Perfect calibration', line={ 'dash': 'dash' } ) )
-				figure.update_layout( xaxis_title='Mean Predicted Probability', yaxis_title='Observed Positive Rate' )
+				figure.update_layout( xaxis_title='Mean Predicted Probability',
+					yaxis_title='Observed Positive Rate' )
 				render_mathy_plotly_chart( figure, 'classification_calibration_chart',
 					'mathy_classification_calibration', 'Probability Calibration', 500 )
 			else:
@@ -11384,6 +11391,7 @@ elif mode == 'Regression Models':
 		feature_c1, feature_c2 = st.columns( [ 0.50, 0.50 ], border=True )
 		with feature_c1:
 			with st.expander( label='Data Scaling', icon='⚖️', key='regression_scalers' ):
+				
 				with st.expander( 'Standard Scaler', expanded=False ):
 					st.caption( 'Scaler Description', width='stretch', text_alignment='left',
 						help=cfg.STANDARD_SCALER )
@@ -11402,7 +11410,6 @@ elif mode == 'Regression Models':
 								result = scaler.fit_transform(
 									df_processed[ columns ].to_numpy( ) )
 								df_processed[ columns ] = result
-
 								commit_regression_stage( df_processed, False )
 								st.success( 'Standard Scaler applied.' )
 								st.rerun( )
@@ -11801,9 +11808,6 @@ elif mode == 'Regression Models':
 						if st.button( label='Reset', icon='🔁', key='regression_ordinal_reset',
 								use_container_width=True ):
 							reset_regression_stage( False )
-
-
-
 							st.success( 'Reset to Working.' )
 				
 				with st.expander( 'Label Encoder', expanded=False ):
@@ -11839,8 +11843,7 @@ elif mode == 'Regression Models':
 
 
 							st.success( 'Reset to Working.' )
-					
-				
+							
 				with st.expander( 'Target Encoder', expanded=False ):
 					st.caption( 'Encoder Description', width='stretch', text_alignment='left',
 						help=cfg.TARGET_ENCODER )
@@ -11926,6 +11929,7 @@ elif mode == 'Regression Models':
 		with feature_c2:
 			with st.expander( label='Data Transformation', icon='⚡',
 					key='regression_transformers' ):
+				
 				with st.expander( 'Binarizer', expanded=False ):
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.BINARIZER )
@@ -12215,6 +12219,7 @@ elif mode == 'Regression Models':
 		reduce_c1, reduce_c2 = st.columns( [ 0.50, 0.50 ], border=True )
 		with reduce_c1:
 			with st.expander( label='Feature Extration', icon='⛏️', key='regression_extractors' ):
+				
 				with st.expander( 'TF-IDF Vectorizer', expanded=False ):
 					st.caption( 'Transformer Description', width='stretch', text_alignment='left',
 						help=cfg.TDIDF_VECTORIZER )
@@ -12701,9 +12706,9 @@ elif mode == 'Regression Models':
 								use_container_width=True ):
 							if X_cols and target_col:
 								df_processed = df_engineering.copy( )
-								selector = SBS( classifier=KNeighborsRegressor( ), scoring=r2_score, k_features=int( k_features ),
-									test_size=float( test_size ), random_state=int( random_state
-									) )
+								selector = SBS( classifier=KNeighborsRegressor( ), scoring=r2_score,
+									k_features=int( k_features ), test_size=float( test_size ),
+									random_state=int( random_state ) )
 								
 								X_input = df_processed[ X_cols ].apply( pd.to_numeric,
 									errors='coerce' ).fillna( 0.0 ).to_numpy( )
@@ -12750,7 +12755,8 @@ elif mode == 'Regression Models':
 								use_container_width=True ):
 							if X_cols and target_col:
 								df_processed = df_engineering.copy( )
-								selector = RFE( estimator=DecisionTreeRegressor( random_state=42 ), k_features=int( k_features ),
+								selector = RFE( estimator=DecisionTreeRegressor( random_state=42 ),
+									k_features=int( k_features ),
 									verbose=int( verbose ) )
 								X_input = df_processed[ X_cols ].apply( pd.to_numeric,
 									errors='coerce' ).fillna( 0.0 ).to_numpy( )
@@ -20022,16 +20028,13 @@ elif mode == 'Time-Series Models':
 		st.subheader( cfg.MODE[ 'Time-Series Models' ] )
 		st.divider( )
 		
-		# ------------------------------------------------------------------
-		# TIME-SERIES INPUT
-		# ------------------------------------------------------------------
+		# -------- TIME-SERIES INPUT
 		df_dataset = get_analysis_dataset( )
 		if df_dataset is None or df_dataset.empty:
 			st.warning( '⚠️ No dataset loaded.' )
 			st.stop( )
 		
 		numeric_columns = st.session_state.get( 'numeric_columns', [ ] ).copy( )
-		
 		if not numeric_columns:
 			st.warning( '⚠️ No numeric columns available for time-series analysis.' )
 			st.stop( )
@@ -20059,6 +20062,7 @@ elif mode == 'Time-Series Models':
 		if st.session_state[ 'timeseries_col_box' ] not in numeric_columns:
 			st.session_state[ 'timeseries_col_box' ] = numeric_columns[ 0 ]
 		
+		# --------- Data Shaping
 		st.markdown( '##### Data Shaping' )
 		ts_c1, ts_c2 = st.columns( 2, border=True )
 		with ts_c1:
@@ -20076,6 +20080,7 @@ elif mode == 'Time-Series Models':
 			st.session_state.pop( 'timeseries_working_data', None )
 			st.session_state.pop( 'timeseries_processed_data', None )
 			st.session_state.pop( 'timeseries_engineered_data', None )
+			
 		create_col, reset_col = st.columns( 2 )
 		with create_col:
 			create_working = st.button( 'Create Working Dataset', icon='➕',
@@ -20094,12 +20099,12 @@ elif mode == 'Time-Series Models':
 			if time_col is not None:
 				time_index = pd.to_datetime( df_dataset[ time_col ], errors='coerce' )
 				if time_index.isna( ).any( ) or time_index.duplicated( ).any( ):
-					st.error( 'Time values must be valid and unique. Resolve duplicates before forecasting.' )
+					st.error( 'Time values must be valid and unique.' )
 					st.stop( )
 				df_working.index = pd.DatetimeIndex( time_index, name=time_col )
 				df_working = df_working.sort_index( )
 				if len( df_working ) > 2 and pd.infer_freq( df_working.index ) is None:
-					st.warning( 'Irregular or missing time periods detected. Forecasts use observation steps, not calendar intervals.' )
+					st.warning( 'Irregular or missing time periods detected.' )
 			st.session_state[ 'timeseries_working_data' ] = df_working.copy( )
 			st.session_state[ 'timeseries_shape_signature' ] = shape_signature
 			st.session_state.pop( 'timeseries_processed_data', None )
@@ -20111,6 +20116,8 @@ elif mode == 'Time-Series Models':
 		blue_divider( )
 		st.markdown( '##### Working Data' )
 		render_data_editor( df_working, key='timeseries_working_data_table', disabled=True )
+		
+		# --------- Data Preprocessing
 		blue_divider( )
 		st.markdown( '##### Data Preprocessing' )
 		with st.expander( 'Missing Values & Temporal Transformation' ):
@@ -20121,6 +20128,8 @@ elif mode == 'Time-Series Models':
 			with pc2:
 				transform_method = st.selectbox( 'Transformation', [ 'None', 'Log', 'First difference' ],
 					key='timeseries_transform_method' )
+			
+			# Apply Button
 			apply_col, reset_col = st.columns( 2 )
 			with apply_col:
 				if st.button( 'Apply', icon='✔️', key='timeseries_preprocess_apply',
@@ -20144,6 +20153,8 @@ elif mode == 'Time-Series Models':
 							st.session_state.pop( 'timeseries_engineered_data', None )
 					except ValueError as ex:
 						st.error( str( ex ) )
+			
+			# Reset Button
 			with reset_col:
 				if st.button( 'Reset', icon='🔁', key='timeseries_preprocess_reset',
 					use_container_width=True ):
@@ -20157,13 +20168,16 @@ elif mode == 'Time-Series Models':
 		df_series = df_processed if df_processed is not None else df_working
 		series_values = pd.to_numeric( df_series[ series_col ], errors='coerce' ).replace(
 			[ np.inf, -np.inf ], np.nan )
+		
+		# --------- Feature Engineering & Selection
 		blue_divider( )
 		st.markdown( '##### Feature Engineering & Selection' )
-		st.caption( 'Lagged estimators construct their own lag matrices. The selected lag order below '
-			'is applied to all three lagged estimators; ARIMA and SARIMA retain ordered univariate input.' )
+		st.caption( 'Lagged estimators construct their own lag matrices' )
 		with st.expander( 'Lag Features' ):
 			lag_order = st.number_input( 'Lag Order', min_value=1, max_value=max( 1, len( series_values ) - 1 ),
 				value=min( 5, max( 1, len( series_values ) - 1 ) ), key='timeseries_engineering_lag' )
+			
+			# Apply Button
 			apply_col, reset_col = st.columns( 2 )
 			with apply_col:
 				if st.button( 'Apply', icon='✔️', key='timeseries_engineering_apply', use_container_width=True ):
@@ -20178,10 +20192,13 @@ elif mode == 'Time-Series Models':
 						for key in ( 'timeseries_lag_linear_lag', 'timeseries_lag_boost_lag',
 							'timeseries_lag_quantile_lag' ):
 							st.session_state[ key ] = lag_order
+			
+			# Reset Button
 			with reset_col:
 				if st.button( 'Reset', icon='🔁', key='timeseries_engineering_reset', use_container_width=True ):
 					st.session_state.pop( 'timeseries_engineered_data', None )
 					st.session_state.pop( 'timeseries_applied_lag', None )
+		
 		df_engineered = st.session_state.get( 'timeseries_engineered_data' )
 		if df_engineered is not None:
 			st.markdown( '##### Engineered Data' )
@@ -20190,7 +20207,7 @@ elif mode == 'Time-Series Models':
 			render_mathy_plotly_chart( figure, 'timeseries_engineered_chart',
 				'mathy_timeseries_engineered', 'Lagged Series', 360 )
 		if series_values.isna( ).any( ):
-			st.warning( 'Resolve missing or invalid observations before forecasting to preserve temporal spacing.' )
+			st.warning( 'Resolve missing or invalid observations before forecasting.' )
 			st.stop( )
 		series = series_values.to_numpy( dtype=float )
 		if len( series ) < 10:
@@ -20205,7 +20222,8 @@ elif mode == 'Time-Series Models':
 			'predictor matrix internally. Metrics from full-series fitting are in-sample.' )
 		render_data_editor( series_values.to_frame( series_col ), key='timeseries_training_data', disabled=True )
 		if df_processed is not None:
-			st.caption( f"Forecasts are reported on the applied {st.session_state.get( 'timeseries_applied_transform', 'None' )} scale." )
+			st.caption( f"Forecasts are reported on the applied {st.session_state.get(
+				'timeseries_applied_transform', 'None' )} scale." )
 		blue_divider( )
 		validation_enabled = st.checkbox( 'Evaluate chronological holdout', value=False,
 			key='timeseries_holdout_enabled' )
@@ -22067,6 +22085,7 @@ elif mode == 'Categorical Distributions':
 			include_missing = st.checkbox( 'Include Missing', value=True,
 				key='visualization_categorical_missing' )
 
+		blue_divider( )
 		series = df_dataset[ column ].copy( )
 		if include_missing:
 			series = series.astype( object ).where( series.notna( ), 'Missing' )
@@ -22087,8 +22106,12 @@ elif mode == 'Categorical Distributions':
 		figure.update_traces( texttemplate='%{text:.2f}' if display_mode == 'Percentage' else '%{text}' )
 		render_mathy_plotly_chart( figure, 'visualization_categorical_chart',
 			'mathy_categorical_distribution', f'Distribution — {column}', 580 )
+
+		blue_divider( )
 		render_data_editor( df_frequency, use_container_width=True, hide_index=True, disabled=True,
 			key='visualization_categorical_table' )
+		
+		st.divider( )
 		most_common = df_frequency.iloc[ 0 ] if not df_frequency.empty else None
 		m1, m2, m3, m4 = st.columns( 4, border=True )
 		m1.metric( 'Observations', f'{len( series ):,}' )
@@ -22149,6 +22172,7 @@ elif mode == 'Category Comparisons':
 					[ 'Sum', 'Mean', 'Median', 'Minimum', 'Maximum', 'Count' ],
 					key='visualization_comparison_aggregation',
 					help='Determines how observations within each category are summarized.' )
+			
 			with option_c2:
 				if chart_type == 'Treemap':
 					hierarchy_candidates = [ column for column in usable_categories if column != category ]
@@ -22164,6 +22188,8 @@ elif mode == 'Category Comparisons':
 				key='visualization_comparison_points',
 				help='Overlays individual records on Box or Violin distributions.' )
 
+		blue_divider( )
+		
 		df_plot = df_dataset[ list( dict.fromkeys( hierarchy_columns + [ measure ] ) ) ].copy( )
 		df_plot[ measure ] = pd.to_numeric( df_plot[ measure ], errors='coerce' )
 		df_plot = df_plot.dropna( subset=[ category, measure ] )
@@ -22203,12 +22229,17 @@ elif mode == 'Category Comparisons':
 		render_mathy_plotly_chart( figure, 'visualization_comparison_chart',
 			'mathy_category_comparison', f'{chart_type} — {measure} by {category}', 620 )
 
+		blue_divider( )
+		
 		df_summary = df_plot.groupby( category, observed=True )[ measure ].agg(
 			[ 'count', 'mean', 'median', 'std', 'min', 'max' ] ).reset_index( )
 		df_summary.columns = [ category, 'Count', 'Mean', 'Median', 'Std', 'Min', 'Max' ]
 		df_summary = df_summary.sort_values( 'Mean', ascending=False, ignore_index=True )
 		render_data_editor( df_summary, use_container_width=True, hide_index=True, disabled=True,
 			key='visualization_comparison_table' )
+		
+		st.divider( )
+		
 		m1, m2, m3, m4 = st.columns( 4, border=True )
 		m1.metric( 'Groups', f'{len( df_summary ):,}' )
 		m2.metric( 'Observations', f'{len( df_plot ):,}' )
@@ -22434,6 +22465,7 @@ elif mode == 'Variance & Decomposition':
 					key='visualization_waterfall_limit',
 					help='Maximum number of contribution steps shown before the total.' )
 
+			blue_divider( )
 			df_plot = aggregate_visualization_dataframe( df_dataset, [ category ], measure,
 				aggregation )
 			df_plot = df_plot.reindex( df_plot[ measure ].abs( ).sort_values(
@@ -22449,6 +22481,9 @@ elif mode == 'Variance & Decomposition':
 				textposition='outside', connector={ 'line': { 'width': 1 } } ) )
 			render_mathy_plotly_chart( figure, 'visualization_waterfall_chart',
 				'mathy_waterfall', f'Waterfall — {measure} by {category}', 620 )
+			
+			st.divider( )
+			
 			render_data_editor( df_plot, use_container_width=True, hide_index=True, disabled=True,
 				key='visualization_waterfall_table' )
 
@@ -22475,7 +22510,9 @@ elif mode == 'Variance & Decomposition':
 					key='visualization_variance_display',
 					help='Absolute uses Comparison − Baseline; Percentage divides that difference by '
 						'the baseline amount.' )
-
+			
+			blue_divider( )
+			
 			if category == '<None>':
 				df_plot = df_dataset[ [ base_measure, comparison_measure ] ].copy( )
 				for column in [ base_measure, comparison_measure ]:
@@ -22507,6 +22544,9 @@ elif mode == 'Variance & Decomposition':
 			render_mathy_plotly_chart( figure, 'visualization_variance_bar_chart',
 				'mathy_variance_bars', f'{display_mode} Variance — {comparison_measure} vs {base_measure}',
 				620 )
+			
+			st.divider( )
+			
 			render_data_editor( df_plot, use_container_width=True, hide_index=True, disabled=True,
 				key='visualization_variance_table' )
 
