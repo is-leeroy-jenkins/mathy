@@ -52,4 +52,4 @@ from .outliers import *
 from .scalers import *
 from .data import *
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
